@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 2.13 : fond uni, sans logo. Avant Android 12, la fenêtre s'efface directement sur le Tableau et son entrée animée. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+  <item><color android:color="@color/bg"/></item>
+</layer-list>

@@ -1,0 +1,19 @@
+# état et configuration locale : jamais dans le dépôt
+state/
+config/claudybot.local.json
+*.local.json
+.env
+.env.*
+# signature Android
+*.jks
+*.keystore
+*.p12
+pass.txt
+android/out*/
+*.apk
+# divers
+__pycache__/
+*.pyc
+node_modules/
+.DS_Store
+Thumbs.db

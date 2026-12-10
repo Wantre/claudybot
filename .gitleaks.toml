@@ -1,0 +1,19 @@
+title = "ClaudyBot"
+[extend]
+useDefault = true
+
+[[rules]]
+id = "tailscale-auth-key"
+description = "Clé d'authentification Tailscale"
+regex = '''tskey-[a-z]+-[A-Za-z0-9]{10,}'''
+keywords = ["tskey-"]
+
+[[rules]]
+id = "android-keystore-file"
+description = "Fichier de clé de signature Android"
+path = '''(?i)\.(jks|keystore|p12|pfx)$'''
+
+[allowlist]
+description = "Faux exemples de la documentation et des tests"
+regexes = ['''you@example\.com''', '''100\.64\.0\.\d+''']
+paths = ['''^remote/app/fonts/''', '''^media/''', '''^assets/''']

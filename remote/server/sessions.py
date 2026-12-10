@@ -1,0 +1,249 @@
+"""Read Claude Code sessions from ~/.claude/projects/*/*.jsonl (read-only)."""
+import json, os, pathlib, datetime, re
+
+_cache = {}
+
+def claude_home() -> pathlib.Path:
+    return pathlib.Path(os.environ.get("CLAUDE_CONFIG_DIR") or (pathlib.Path.home() / ".claude"))
+
+def _text_of(content):
+    if isinstance(content, str):
+        return content
+    out = []
+    for b in content or []:
+        if isinstance(b, dict) and b.get("type") == "text":
+            out.append(b.get("text", ""))
+    return "\n".join(out)
+
+def _meta(f: pathlib.Path):
+    st = f.stat()
+    key = (str(f), st.st_mtime, st.st_size)
+    if key in _cache:
+        return _cache[key]
+    title = first_user = last = cwd = None
+    last_ts = None
+    n = 0
+    with open(f, encoding="utf-8", errors="replace") as h:
+        for line in h:
+            try:
+                d = json.loads(line)
+            except Exception:
+                continue
+            t = d.get("type")
+            if t in ("summary",) and d.get("summary"):
+                title = d["summary"]
+            elif t in ("custom-title", "ai-title") and (d.get("customTitle") or d.get("title") or d.get("aiTitle")):
+                title = d.get("customTitle") or d.get("title") or d.get("aiTitle")
+            if t in ("user", "assistant") and not d.get("isSidechain") and not d.get("isMeta") and not d.get("isCompactSummary"):
+                cwd = d.get("cwd") or cwd
+                last_ts = d.get("timestamp") or last_ts
+                txt = _text_of((d.get("message") or {}).get("content"))
+                if t == "user":
+                    txt = user_text(txt)
+                if txt.strip() and not txt.startswith("<"):
+                    n += 1
+                    last = {"role": t, "text": txt[:240]}
+                    if t == "user" and first_user is None:
+                        first_user = txt[:120]
+    m = {"id": f.stem, "project": f.parent.name, "cwd": cwd, "title": title or (first_user or "(sans titre)").split("\n")[0][:90],
+         "last": last, "updated": last_ts or datetime.datetime.fromtimestamp(st.st_mtime).astimezone().isoformat(), "messages": n}
+    _cache[key] = m
+    return m
+
+def list_sessions(project=None, q=None, limit=200):
+    base = claude_home() / "projects"
+    out = []
+    if not base.exists():
+        return out
+    dirs = [base / project] if project else [d for d in base.iterdir() if d.is_dir()]
+    for d in dirs:
+        if not d.is_dir() or d.resolve().parent != base.resolve():
+            continue
+        for f in d.glob("*.jsonl"):
+            try:
+                m = _meta(f)
+            except Exception:
+                continue
+            if q and q.lower() not in (m["title"] + " " + (m["last"] or {}).get("text", "") + " " + (m["cwd"] or "")).lower():
+                continue
+            out.append(m)
+    out.sort(key=lambda m: m["updated"] or "", reverse=True)
+    return out[:limit]
+
+def list_projects():
+    by = {}
+    for s in list_sessions(limit=100000):
+        p = by.setdefault(s["project"], {"id": s["project"], "cwd": s["cwd"], "sessions": 0, "updated": s["updated"], "name": None})
+        p["sessions"] += 1
+        p["cwd"] = p["cwd"] or s["cwd"]
+        if (s["updated"] or "") > (p["updated"] or ""):
+            p["updated"] = s["updated"]
+    for p in by.values():
+        p["name"] = pathlib.PureWindowsPath(p["cwd"]).name if p["cwd"] and "\\" in p["cwd"] else pathlib.PurePosixPath(p["cwd"] or p["id"]).name
+    return sorted(by.values(), key=lambda p: p["updated"] or "", reverse=True)
+
+def find_file(session_id):
+    if not session_id or not all(c.isalnum() or c in "-_" for c in session_id):
+        return None
+    for f in (claude_home() / "projects").glob(f"*/{session_id}.jsonl"):
+        return f
+    return None
+
+_hist = {}   # chemin -> {pos, size, items, shared} : lecture incrémentale (seules les lignes ajoutées sont relues)
+SHARE_TOOLS = ("SendUserFile",)
+
+ASK_TOOL = "mcp__cbremote__agent_ask"
+
+_REMINDER = re.compile(r"<system-reminder>.*?</system-reminder>", re.S)
+_INTERNAL = ("<task-notification>", "<local-command-", "<ci-monitor-event>", "<side-sessions-event>", "Caveat: The messages below")
+
+def user_text(txt):
+    """Ce que Monsieur a vraiment écrit : sans les rappels et messages ajoutés par Claude Code (« » = rien à montrer)."""
+    s = _REMINDER.sub("", txt or "").strip()
+    if s.startswith(_INTERNAL):
+        return ""
+    m = re.search(r"<command-name>\s*([^<]+?)\s*</command-name>", s)
+    if m and s.startswith("<command-"):
+        a = re.search(r"<command-args>(.*?)</command-args>", s, re.S)
+        return (m.group(1) + " " + (a.group(1) if a else "")).strip()
+    return s
+
+def _parse_line(d, off, items, shared, asks=None):
+    t = d.get("type")
+    if t not in ("user", "assistant") or d.get("isSidechain") or d.get("isMeta"):
+        return
+    ts = d.get("timestamp")
+    if d.get("isCompactSummary"):   # résumé de reprise écrit par Claude Code : jamais affiché comme un message de Monsieur
+        items.append({"role": "system", "kind": "compact", "ts": ts})
+        return
+    c = (d.get("message") or {}).get("content")
+    if isinstance(c, str):
+        if t == "user":
+            c = user_text(c)
+        if c.strip():
+            items.append({"role": t, "kind": "text", "text": c, "ts": ts})
+        return
+    for bi, b in enumerate(c or []):
+        if not isinstance(b, dict):
+            continue
+        bt = b.get("type")
+        if bt == "text" and b.get("text", "").strip():
+            txt = user_text(b["text"]) if t == "user" else b["text"]
+            if txt:
+                items.append({"role": t, "kind": "text", "text": txt, "ts": ts})
+        elif bt == "image" and t == "user" and (b.get("source") or {}).get("type") == "base64":
+            items.append({"role": "user", "kind": "image", "ref": f"{off}.{bi}", "ts": ts,
+                          "mime": (b.get("source") or {}).get("media_type") or "image/png"})
+        elif bt == "thinking" and (b.get("thinking") or "").strip():
+            items.append({"role": "assistant", "kind": "thinking", "text": b["thinking"][:6000], "ts": ts})
+        elif bt == "tool_use":
+            inp = b.get("input") or {}
+            it = {"role": "assistant", "kind": "tool", "tool": b.get("name"), "text": json.dumps(inp, ensure_ascii=False)[:1500], "ts": ts}
+            if b.get("name") in SHARE_TOOLS and isinstance(inp, dict):   # fichiers que Claude a envoyés à Monsieur : affichés en pièces jointes
+                fl = [str(x) for x in (inp.get("files") or []) if isinstance(x, str)][:40]
+                it["files"] = fl; it["caption"] = str(inp.get("caption") or "")[:500]
+                for x in fl:
+                    shared.add(os.path.normcase(os.path.abspath(x)))
+            items.append(it)
+            if asks is not None and b.get("name") == ASK_TOOL and b.get("id"):
+                asks.add(b["id"])
+        elif bt == "tool_result":
+            rc = b.get("content")
+            txt = rc if isinstance(rc, str) else _text_of(rc)
+            if asks is not None and b.get("tool_use_id") in asks:
+                try:
+                    a = json.loads(txt)
+                    if a.get("reply"):
+                        items.append({"role": "assistant", "kind": "agent_reply", "name": str(a.get("agent") or "Agent")[:80],
+                                      "text": str(a["reply"])[:30000], "conversation": a.get("conversation"), "ts": ts})
+                except (ValueError, AttributeError):
+                    pass
+            items.append({"role": "tool", "kind": "tool_result", "text": (txt or "")[:1500], "ts": ts})
+
+def _load(f):
+    st = f.stat(); k = str(f); e = _hist.get(k)
+    if not e or st.st_size < e["pos"]:
+        e = {"pos": 0, "items": [], "shared": set(), "asks": set()}
+    if st.st_size > e["pos"]:
+        with open(f, "rb") as h:
+            h.seek(e["pos"]); data = h.read()
+        end = data.rfind(b"\n")
+        if end >= 0:   # seulement les lignes complètes (Claude peut être en train d'écrire)
+            off = e["pos"]
+            for raw in data[:end + 1].split(b"\n"):
+                if raw.strip():
+                    try:
+                        d = json.loads(raw.decode("utf-8", "replace"))
+                        _parse_line(d, off, e["items"], e["shared"], e["asks"])
+                        mdl = (d.get("message") or {}).get("model") if d.get("type") == "assistant" and not d.get("isSidechain") else None
+                        if mdl and mdl.startswith("claude-"):
+                            e["model"] = mdl   # modèle de la dernière réponse
+                    except Exception:
+                        pass
+                off += len(raw) + 1
+            e["pos"] += end + 1
+    e["mtime"] = st.st_mtime
+    _hist[k] = e
+    if len(_hist) > 40:
+        _hist.pop(next(iter(_hist)))
+    return e
+
+def history(session_id, limit=400, after=None):
+    """Messages d'une session. Indices absolus : base = index du premier élément renvoyé, total = nombre d'éléments en tout.
+    after=N : seulement les éléments à partir de N (rafraîchissement en direct d'une conversation menée ailleurs)."""
+    f = find_file(session_id)
+    if not f:
+        return None
+    e = _load(f); allit = e["items"]; tot = len(allit)
+    if after is not None and 0 <= after <= tot:
+        base = after
+    else:
+        base = max(0, tot - limit)
+    items = [dict(x) for x in allit[base:]]
+    m = _meta(f)
+    import time as _t
+    return {"session": m, "items": items, "base": base, "total": tot, "active": _t.time() - e["mtime"] < 20, "model": e.get("model")}
+
+def wait_change(session_id, after, timeout=25.0):
+    """Attente active : rend la main dès que la session a de nouveaux éléments après `after` (ou au bout du délai)."""
+    import time as _t
+    f = find_file(session_id)
+    if not f:
+        return
+    t0 = _t.time()
+    while _t.time() - t0 < timeout:
+        try:
+            if len(_load(f)["items"]) > after:
+                return
+        except OSError:
+            return
+        _t.sleep(0.7)
+
+def shared_ok(session_id, path):
+    """Le fichier a-t-il été envoyé à Monsieur par Claude dans cette session (outil SendUserFile) ?"""
+    f = find_file(session_id)
+    if not f or not path:
+        return False
+    return os.path.normcase(os.path.abspath(path)) in _load(f)["shared"]
+
+def image_bytes(session_id, ref):
+    """Image collée dans un message (bloc base64 du transcript) : (octets, type) ou None."""
+    import base64, re as _re
+    f = find_file(session_id)
+    m = _re.fullmatch(r"(\d+)\.(\d+)", ref or "")
+    if not f or not m:
+        return None
+    with open(f, "rb") as h:
+        h.seek(int(m.group(1))); line = h.readline(64 * 1024 * 1024)
+    try:
+        d = json.loads(line.decode("utf-8", "replace"))
+        b = ((d.get("message") or {}).get("content") or [])[int(m.group(2))]
+        src = b.get("source") or {}
+        if b.get("type") != "image" or src.get("type") != "base64":
+            return None
+        mime = src.get("media_type") or "image/png"
+        if mime not in ("image/png", "image/jpeg", "image/gif", "image/webp"):
+            return None
+        return base64.b64decode(src.get("data") or ""), mime
+    except Exception:
+        return None

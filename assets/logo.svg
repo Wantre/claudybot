@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="ClaudyBot"><g transform="translate(128 128)">
+  <defs><linearGradient id="l" x1=".2" y1="0" x2=".7" y2="1"><stop offset="0" stop-color="#FFA23A"/><stop offset=".55" stop-color="#FF5E1A"/><stop offset="1" stop-color="#C93A0E"/></linearGradient>
+  <clipPath id="lt"><rect x="-120" y="-120" width="240" height="120" transform="rotate(-24)"/></clipPath>
+  <clipPath id="lb"><rect x="-120" y="0" width="240" height="120" transform="rotate(-24)"/></clipPath></defs>
+  <g clip-path="url(#lt)"><circle r="116" fill="url(#l)" transform="translate(-3 -3)"/></g>
+  <g clip-path="url(#lb)"><circle r="116" fill="url(#l)" transform="translate(3 3)"/></g>
+  <path d="M23.66894685058594 0.0 2.23713193359375 -103.35600000000001H29.686873425292973L42.63992237548828 -23.311053149414064H43.512395800781256L59.01577668457032 -103.35600000000001H89.46327458496094L105.3917139770508 -23.311053149414064H106.26418740234377L118.9935193359375 -103.35600000000001H144.98911933593752L123.51256292724611 0.0H88.21044591064454L74.07173309326173 -78.92636176757813H73.2887426513672L59.015795800781255 0.0Z" fill="#0B0705" transform="translate(-73.602 55.68)"/></g></svg>

@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Faille de sécurité · Security vulnerability
+    url: https://github.com/Wantre/claudybot/security/advisories/new
+    about: Signalement privé, pas de ticket public · Private report, no public issue

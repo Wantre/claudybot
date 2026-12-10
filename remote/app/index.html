@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="fr" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#f6ede6">
+<meta name="color-scheme" content="light dark">
+<meta name="description" content="ClaudyBot Remote : pilotez Claude Code depuis votre téléphone, en privé, sur votre tailnet.">
+<title>ClaudyBot Remote</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+<link rel="icon" href="/icons/icon-192.png" sizes="192x192">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<link rel="preload" href="/fonts/fraunces.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/css/tokens.css">
+<link rel="stylesheet" href="/css/app.css">
+<link rel="stylesheet" href="/css/screens.css">
+<link rel="stylesheet" href="/css/chat.css">
+<link rel="stylesheet" href="/css/claudy.css">
+<link rel="stylesheet" href="/css/agents.css">
+<link rel="stylesheet" href="/css/design.css">
+<script type="module" src="/js/main.js"></script>
+</head>
+<body>
+<div id="app">
+  <div id="banner" class="banner" role="status" hidden></div>
+  <header class="topbar">
+    <button type="button" id="back" class="icon-btn" aria-label="Retour" hidden></button>
+    <a class="brand" href="#/" aria-label="ClaudyBot, Tableau"><svg class="mark mascot idle" viewBox="0 0 48 48" width="28" height="28" aria-hidden="true" focusable="false"><g class="mk-spin"><path class="mk-ring" d="M37.08 22.86A13.13 13.13 0 1 1 25.14 10.92L24.67 16.34A7.69 7.69 0 1 0 31.66 23.33Z"/><circle class="mk-sat" cx="31.36" cy="16.64" r="2.72"/></g></svg><span class="brand-t"><span class="wordmark">ClaudyBot</span></span></a>
+    <div class="titles"><h1 id="title"></h1><p id="eyebrow"></p></div>
+    <span id="bar-chip"></span>
+    <div id="bar-actions" class="bar-actions">
+      <span id="conn" class="conn" role="img" aria-label="État de la connexion"></span>
+      <button type="button" id="find" class="icon-btn" aria-label="Rechercher partout (Ctrl+K)" title="Rechercher partout (Ctrl+K)"></button>
+      <button type="button" id="bell" class="icon-btn" aria-label="Notifications"></button>
+      <button type="button" id="me-btn" class="icon-btn" aria-label="Réglages"></button>
+    </div>
+  </header>
+  <main id="view" tabindex="-1"></main>
+  <button type="button" id="fab" class="fab" hidden></button>
+  <nav id="tabbar" class="tabbar" aria-label="Navigation principale"></nav>
+</div>
+<div id="toasts" aria-live="polite"></div>
+<noscript><p>Activez JavaScript, Monsieur.</p></noscript>
+</body>
+</html>

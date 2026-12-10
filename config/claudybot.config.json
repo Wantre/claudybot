@@ -1,0 +1,41 @@
+{
+  "_doc": "Config partagée, sans secret. Surcharges par PC dans config/claudybot.local.json (ignoré par git).",
+  "machine_role": "main",
+  "machines": {},
+  "peers": [],
+  "http": {
+    "port": 8790,
+    "bind": [
+      "127.0.0.1"
+    ]
+  },
+  "max_parallel_runs": 1,
+  "budget": {
+    "daily_usd": 5,
+    "weekly_usd": 25,
+    "per_run_usd": 1.0,
+    "low_power_ratio": 0.8
+  },
+  "protected_processes": [
+    "tailscale"
+  ],
+  "never_modify": [],
+  "remote": {
+    "_doc": "ClaudyBot Remote (docs/REMOTE.md). Renseigner allowed_logins (votre identité Tailscale) dans config/claudybot.local.json.",
+    "enabled": true,
+    "port": 8791,
+    "bind_tailscale": false,
+    "bind": [],
+    "allowed_logins": [],
+    "peers": [],
+    "project_roots": [],
+    "session_ttl_h": 12,
+    "max_pin_failures": 5,
+    "vapid_subject": "https://claudybot.invalid"
+  },
+  "storage": {
+    "preferred_drive": null
+  },
+  "import_scan": [],
+  "import_block": "(?!x)x"
+}

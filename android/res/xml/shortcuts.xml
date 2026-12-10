@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+  <shortcut android:shortcutId="server" android:enabled="true" android:icon="@mipmap/ic_launcher" android:shortcutShortLabel="@string/shortcut_server">
+    <intent android:action="fr.wantre.claudybot.SETUP" android:targetPackage="fr.wantre.claudybot" android:targetClass="fr.wantre.claudybot.MainActivity"/>
+  </shortcut>
+</shortcuts>

@@ -1,0 +1,31 @@
+name: Bug · Bug report
+description: Quelque chose ne marche pas · Something is broken
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "⚠️ **Ne collez ni PIN, ni jeton, ni adresse Tailscale, ni nom de tailnet.** Une faille de sécurité ne se signale pas ici : voir SECURITY.md."
+  - type: textarea
+    id: what
+    attributes: { label: Que se passe-t-il ?, description: Comportement observé et attendu }
+    validations: { required: true }
+  - type: textarea
+    id: steps
+    attributes: { label: Étapes pour reproduire }
+    validations: { required: true }
+  - type: input
+    id: version
+    attributes: { label: Version du serveur (GET /api/hello), placeholder: "2.2.0" }
+  - type: dropdown
+    id: client
+    attributes:
+      label: Client
+      options: [APK Android, PWA téléphone, PWA ordinateur, Autre]
+  - type: dropdown
+    id: os
+    attributes:
+      label: Système du PC
+      options: [Windows 11, Windows 10, Linux, macOS]
+  - type: textarea
+    id: logs
+    attributes: { label: Journal (écran Journaux, sans secret), render: text }

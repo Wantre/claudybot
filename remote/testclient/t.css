@@ -1,0 +1,4 @@
+body{font:15px system-ui,sans-serif;margin:12px;background:#faf9f5;color:#222}
+.row{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}input,select,textarea,button{font:inherit;padding:6px}
+textarea{width:100%;box-sizing:border-box}pre{white-space:pre-wrap;background:#fff;border:1px solid #ddd;padding:8px;min-height:80px}
+#sessions li{cursor:pointer;margin:3px 0}.note{color:#777}.perm{background:#fff3e8;border:1px solid #d97757;padding:6px;margin:4px 0}

@@ -1,0 +1,231 @@
+// ClaudyBot : accès aux routes comptes / contexte / stockage / import / assistant (+ données de démo hors ligne).
+import { api, cfg, Live } from "../api.js";
+
+const LOCAL_ONLY = new Set(["/api/setup"]);
+async function req(method, path, { q = {}, body, timeout = 30000, pc } = {}) {
+  const u = new URL((cfg.base || location.origin).replace(/\/$/, "") + path);
+  for (const [k, v] of Object.entries(q)) if (v != null && v !== "") u.searchParams.set(k, v);
+  const target = pc === undefined ? cfg.pc : pc;
+  if (target && Live.me && target !== Live.me.pc && !LOCAL_ONLY.has(path)) u.searchParams.set("pc", target);
+  const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), timeout);
+  let r;
+  try {
+    r = await fetch(u, { method, credentials: "same-origin", cache: "no-store", signal: ctl.signal,
+      headers: { "X-CBR": "1", ...(body ? { "Content-Type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined });
+  } catch (e) { throw new Error(e.name === "AbortError" ? "Délai dépassé" : "Serveur injoignable"); } finally { clearTimeout(t); }
+  let d = null; try { d = await r.json(); } catch { d = null; }
+  if (!r.ok) { const err = new Error((d && d.error) || `Erreur ${r.status}`); err.status = r.status; throw err; }
+  return d;
+}
+const G = (p, q, o) => (api.mode === "live" ? req("GET", p, { q, ...o }) : Promise.resolve(DEMO.get(p, q)));
+const P = (p, body, o) => (api.mode === "live" ? req("POST", p, { body: body || {}, ...o }) : Promise.resolve(DEMO.post(p, body || {})));
+
+export const cb = {
+  accounts: () => G("/api/accounts"),
+  usage: () => G("/api/accounts/usage"),
+  addLogin: (label, email) => P("/api/accounts", { action: "create-login", label, email }, { timeout: 45000 }),
+  addToken: (label, token, plan) => P("/api/accounts", { action: "add-token", label, token, plan }),
+  addKey: (label, key) => P("/api/accounts", { action: "add-apikey", label, key }),
+  loginStatus: (flow) => G(`/api/accounts/login/${flow}`),
+  loginCode: (flow, code) => P(`/api/accounts/login/${flow}/code`, { code }, { timeout: 45000 }),
+  loginCancel: (flow) => P(`/api/accounts/login/${flow}/cancel`),
+  relogin: (id) => P(`/api/accounts/${id}/login`, {}, { timeout: 45000 }),
+  updateAccount: (id, patch) => P(`/api/accounts/${id}`, patch),
+  deleteAccount: (id) => P(`/api/accounts/${id}/delete`),
+  refreshAccount: (id) => P(`/api/accounts/${id}/refresh`),
+  clearLimit: (id) => P(`/api/accounts/${id}/clear-limit`),
+  simulateLimit: (id) => P(`/api/accounts/${id}/simulate-limit`),
+  order: (ids) => P("/api/accounts/order", { ids }),
+  accSettings: (patch) => P("/api/accounts/settings", patch),
+  planLimits: (account) => G("/api/limits/plan", { account }),
+  context: (session, model, account, exact) => G("/api/context", { session, model, account, exact: exact ? 1 : undefined }, { timeout: 45000 }),
+  setContext: (session_id, value, model) => P("/api/context", { session_id, value, model }),
+  storage: () => G("/api/storage", {}, { timeout: 60000 }),
+  disks: (force) => G("/api/storage/disks", { force: force ? 1 : "" }, { timeout: 60000 }),
+  bench: (root) => P("/api/storage/bench", { root }, { timeout: 120000 }),
+  addLocation: (path, max_gb, label) => P("/api/storage/location", { path, max_gb, label }),
+  delLocation: (id) => P(`/api/storage/location/${id}/delete`),
+  migrate: (category, location, dry) => P("/api/storage/migrate", { category, location, dry }, { timeout: 600000 }),
+  rollbackMig: (id) => P("/api/storage/rollback", { id }),
+  storageSetup: (root, max_gb) => P("/api/storage/setup", { root, max_gb }, { timeout: 600000 }),
+  archive: () => P("/api/storage/archive", {}, { timeout: 300000 }),
+  replica: () => G("/api/storage/replica", {}, { timeout: 30000 }),
+  replicaSend: (peer, dry) => P("/api/storage/replica", { peer, dry }, { timeout: 300000 }),
+  convsync: () => G("/api/convsync", {}, { timeout: 30000 }),
+  convsyncNow: () => P("/api/convsync", {}, { timeout: 600000 }),
+  importSources: () => G("/api/import/sources", {}, { timeout: 60000 }),
+  importPlan: (path, format) => P("/api/import/plan", { path, format }, { timeout: 600000 }),
+  importApply: (id, kinds) => P(`/api/import/${id}/apply`, { kinds }, { timeout: 600000 }),
+  importRollback: (id) => P(`/api/import/${id}/rollback`),
+  importHistory: () => G("/api/import/history"),
+  setup: () => G("/api/setup", {}, { pc: "" }),
+  setupStep: (step, extra = {}) => P("/api/setup", { step, ...extra }, { pc: "" }),
+  // accueil Agents (2.5)
+  home: () => G("/api/home"),
+  homeAgent: (slug) => G(`/api/home/agent/${encodeURIComponent(slug)}`),
+  agentMemory: (slug, id) => G(`/api/home/agent/${encodeURIComponent(slug)}/memory/${id}`),
+  agentSkills: (slug, add, remove) => P(`/api/home/agent/${encodeURIComponent(slug)}/skills`, { add: add || [], remove: remove || [] }),
+  agentUpdate: (slug, patch) => P(`/api/studio/agent/${encodeURIComponent(slug)}`, patch),
+  skills: (q, where) => G("/api/ext/skills", { ...(q ? { q } : {}), ...(where ? { where } : {}), limit: 400 }),
+  skillGet: (n) => G(`/api/ext/skills/${encodeURIComponent(n)}`),
+  skillToggle: (n, on) => P(`/api/ext/skills/${encodeURIComponent(n)}/${on ? "activate" : "deactivate"}`),
+  skillQuarantine: (n) => P(`/api/ext/skills/${encodeURIComponent(n)}/quarantine`),
+  skillSave: (n, text) => P(`/api/ext/skills/${encodeURIComponent(n)}/save`, { text }),
+  plugins: () => G("/api/ext/plugins", {}, { timeout: 120000 }),
+  pluginCatalog: (q, market, offset = 0) => G("/api/ext/plugins", { available: 1, ...(q ? { q } : {}), ...(market ? { market } : {}), offset, limit: 40 }, { timeout: 240000 }),
+  pluginAudit: (id) => G("/api/ext/plugins/audit", { id }, { timeout: 240000 }),
+  pluginAction: (action, id, extra = {}) => P(`/api/ext/plugins/${action}`, { id, ...extra }, { timeout: 330000 }),
+  marketplace: (action, o = {}) => P(`/api/ext/marketplaces/${action}`, o, { timeout: 330000 }),
+  mcpList: () => G("/api/ext/mcp", {}, { timeout: 120000 }),
+  mcpTools: (name) => G(`/api/ext/mcp/${encodeURIComponent(name)}/tools`, {}, { timeout: 60000 }),
+  mcpCall: (name, tool, args) => P(`/api/ext/mcp/${encodeURIComponent(name)}/call`, { tool, arguments: args }, { timeout: 90000 }),
+  mcpAdd: (spec) => P("/api/ext/mcp", spec, { timeout: 90000 }),
+  mcpRemove: (name, scope) => P(`/api/ext/mcp/${encodeURIComponent(name)}/remove`, { scope }, { timeout: 90000 }),
+  mcpOauthStart: (name, url, scope) => P("/api/ext/mcp/oauth/start", { name, url, scope, base: location.origin }, { timeout: 60000 }),
+  skillInstall: (url, activate) => P("/api/ext/skills/install", { url, activate: !!activate }, { timeout: 240000 }),
+  homeStart: (slug) => P(`/api/home/agent/${encodeURIComponent(slug)}/start`),
+  homeSection: (slug, section) => P(`/api/home/agent/${encodeURIComponent(slug)}/section`, { section }),
+  homeLink: (slug, session) => P(`/api/home/agent/${encodeURIComponent(slug)}/link`, { session }),
+  homeOrder: (order) => P("/api/home/order", { order }),
+  homeHero: (slug) => P("/api/home/hero", { slug }),
+  studioCreate: (a) => P("/api/studio/agent", a),
+  studioMeta: () => G("/api/studio/agents"),
+  studioGet: (slug) => G(`/api/studio/agent/${encodeURIComponent(slug)}`),
+  studioRestore: (slug, version) => P(`/api/studio/agent/${encodeURIComponent(slug)}/restore`, { version }),
+  studioDuplicate: (slug) => P(`/api/studio/agent/${encodeURIComponent(slug)}/duplicate`),
+  studioTrash: (slug) => P(`/api/studio/agent/${encodeURIComponent(slug)}/delete`),
+  studioTrashList: () => G("/api/studio/trash"),
+  studioTrashRestore: (id) => P("/api/studio/trash/restore", { id }),
+  studioExport: (slug) => G(`/api/studio/agent/${encodeURIComponent(slug)}/export`),
+  studioImport: (data, folder) => P("/api/studio/import", { data, folder }),
+  studioGallery: () => G("/api/studio/gallery"),
+  studioFromGallery: (id, name, folder) => P("/api/studio/gallery", { id, name, folder }),
+  studioEvalsSave: (slug, evals) => P(`/api/studio/agent/${encodeURIComponent(slug)}/evals`, { evals }),
+  studioEvalRun: (slug) => P(`/api/studio/agent/${encodeURIComponent(slug)}/eval`, {}, { timeout: 900000 }),
+  studioTry: (slug, prompt) => P(`/api/studio/agent/${encodeURIComponent(slug)}/try`, { prompt }, { timeout: 200000 }),
+  // ---- Espace Code (git, diff, worktrees, terminal, PR) : cwd = dossier du projet
+  sessionTitle: (id, title) => P(`/api/session/${encodeURIComponent(id)}/title`, { title }),
+  codeInfo: (cwd) => G("/api/code/info", { cwd }),
+  codeStatus: (cwd) => G("/api/code/status", { cwd }),
+  codeDiff: (cwd, file, staged) => G("/api/code/diff", { cwd, file, staged: staged ? 1 : "" }, { timeout: 45000 }),
+  codeLog: (cwd, n = 50) => G("/api/code/log", { cwd, n }),
+  codeShow: (cwd, commit) => G("/api/code/show", { cwd, commit }, { timeout: 45000 }),
+  codeBranches: (cwd) => G("/api/code/branches", { cwd }),
+  codeBranch: (cwd, name, create) => P("/api/code/branch", { cwd, name, create: !!create }),
+  codeStage: (cwd, files, on = true) => P(on ? "/api/code/stage" : "/api/code/unstage", { cwd, files }),
+  codeCommit: (cwd, message) => P("/api/code/commit", { cwd, message }, { timeout: 70000 }),
+  codeDiscard: (cwd, files) => P("/api/code/discard", { cwd, files }),
+  codeBackups: (cwd) => G("/api/code/backups", { cwd }),
+  codeRestore: (id) => P("/api/code/backup/restore", { id }),
+  codeWorktreeAdd: (cwd, name, base) => P("/api/code/worktree", { cwd, name, base }, { timeout: 130000 }),
+  codeWorktreeRemove: (cwd, path) => P("/api/code/worktree/remove", { cwd, path }, { timeout: 130000 }),
+  codePrDraft: (cwd, base) => G("/api/code/pr-draft", { cwd, base }),
+  codePr: (cwd, b) => P("/api/code/pr", { cwd, ...b, confirm: true }, { timeout: 320000 }),
+  codeInit: (cwd) => P("/api/code/init", { cwd }),
+  codeRun: (cwd, cmd) => P("/api/code/run", { cwd, cmd }),
+  codeJob: (cwd, id, since) => G("/api/code/job", { cwd, id, since }),
+  codeJobs: (cwd) => G("/api/code/jobs", { cwd }),
+  codeJobInput: (cwd, id, text) => P("/api/code/job/input", { cwd, id, text }),
+  codeJobStop: (cwd, id) => P("/api/code/job/stop", { cwd, id }),
+  codeTurn: (cwd, run) => G("/api/code/turn", { cwd, run }, { timeout: 45000 }),
+  codeTurns: (cwd, session) => G("/api/code/turns", { cwd, session }, { timeout: 45000 }),
+  codeTurnRevert: (cwd, run, files) => P("/api/code/turn/revert", { cwd, run, files }),
+  codeCi: (cwd) => G("/api/code/ci", { cwd }, { timeout: 70000 }),
+  ptyList: (cwd) => G("/api/code/pty/list", { cwd }),
+  ptyOpen: (cwd, cols, rows) => P("/api/code/pty/open", { cwd, cols, rows }),
+  ptyRead: (cwd, id, since) => G("/api/code/pty/read", { cwd, id, since, wait: 20 }, { timeout: 30000 }),
+  ptyWrite: (cwd, id, data) => P("/api/code/pty/write", { cwd, id, data }),
+  ptyResize: (cwd, id, cols, rows) => P("/api/code/pty/resize", { cwd, id, cols, rows }),
+  ptyClose: (cwd, id) => P("/api/code/pty/close", { cwd, id }),
+  away: (since) => G("/api/away", { since }),
+  agentsStatus: () => G("/api/agents/status"),
+  connectors: (fresh) => G("/api/connectors", fresh ? { fresh: 1 } : {}, { timeout: fresh ? 150000 : 20000 }),
+  connectorCatalog: (p) => G("/api/connectors/catalog", p, { timeout: 45000 }),
+  connectorDetail: (slug) => G(`/api/connectors/catalog/${encodeURIComponent(slug)}`, {}, { timeout: 45000 }),
+  connectorToggle: (name, on) => P("/api/connectors/toggle", { name, on }),
+  browser: () => G("/api/browser"),
+  browserAct: (key, action, body) => P(`/api/browser/${encodeURIComponent(key)}`, { ...body, action }, { timeout: 70000 }),
+  groups: () => G("/api/groups"),
+  groupSave: (id, data) => P(id ? `/api/groups/${id}` : "/api/groups", data),
+  groupDelete: (id) => P(`/api/groups/${id}/delete`),
+  groupRestore: (id) => P(`/api/groups/${id}/restore`),
+  suggestions: (session) => G("/api/suggestions", { session }),
+  suggestDecide: (id, action) => P(`/api/suggestions/${id}`, { action }),
+  checkin: () => G("/api/checkin"),
+  checkinSet: (freq) => P("/api/checkin", { freq }),
+  checkinRun: () => P("/api/checkin", { run: true }),
+  awaySeen: () => P("/api/away/seen"),
+  awayTell: (since) => P("/api/away/digest", { since }, { timeout: 140000 }),
+};
+
+// ------------------------------------------------------------------ démo (aucun PC contacté)
+const PLANS = { pro: { label: "Pro", price: "20 $/mois", five_hour: true, weekly: true, note: "Limite de session 5 h + limite hebdomadaire." },
+  ultra: { label: "Ultra (ex-Max 20x)", price: "200 $/mois", five_hour: false, weekly: true, note: "Compte vérifié : aucune limite 5 h, seulement l'hebdomadaire (10× Pro)." },
+  max: { label: "Max (ex-Max 5x)", price: "100 $/mois", five_hour: true, weekly: true, note: "5× Pro toutes les 5 h et chaque semaine." } };
+const acc = (id, label, kind, plan, state = "ok", extra = {}) => ({ id, label, kind, enabled: true, priority: 0, system: kind === "system", has_secret: true, plan, plan_info: PLANS[plan],
+  status: { loggedIn: true, email_hint: "vo…@exemple.com" }, health: { state, logged_in: true, days_left: kind === "token" ? 361 : 17, limited_until: state === "limite" ? new Date(Date.now() + 5400e3).toISOString() : null }, ...extra });
+const DEMO_DISKS = [{ letter: "C", root: "C:\\", label: "", total: 996e9, free: 87e9, kind: "NVMe", preferred: false, bench: { write_mbs: 1850, read_mbs: 2900, small_files_s: 410 } },
+  { letter: "W", root: "W:\\", label: "Sauvegarde", total: 1000e9, free: 609e9, kind: "USB", preferred: true, bench: { write_mbs: 96, read_mbs: 110, small_files_s: 38 } },
+  { letter: "E", root: "E:\\", label: "", total: 2.7e9, free: 2.6e9, kind: "inconnu", preferred: false, bench: null }];
+const DAGO = (h) => new Date(Date.now() - h * 3600e3).toISOString();
+const dag = (slug, name, shape, color, section, last, h, role = "assistant") => ({ slug, name, section, purpose: `Agent ${name}`, avatar: { shape, color },
+  conversations: last ? 3 : 0, last: last ? { text: last, updated: DAGO(h), role, session: "demo-" + slug } : null });
+const DEMO_HOME = { hero: dag("majordome", "Majordome", "cloud", "#D97757", "Agents", "Monsieur, tout est en ordre.", 1),
+  order: ["Données", "Recherche", "Web", "Réseaux"], sections: [
+    { name: "Données", agents: [dag("analyste", "Analyste", "drop", "#1FA58C", "Données", "Monsieur, le tableau du mois est prêt.", 200)] },
+    { name: "Recherche", agents: [dag("enqueteur", "Enquêteur", "round", "#F2E9DD", "Recherche", "Monsieur, le dossier de sources est prêt.", 2)] },
+    { name: "Web", agents: [dag("web-designer", "Web Designer", "star", "#F2E9DD", "Web", "Monsieur, la maquette est terminée.", 4),
+      dag("relecteur", "Relecteur", "star", "#1FA58C", "Web", "Message envoyé au Majordome.", 26, "user")] },
+    { name: "Réseaux", agents: [dag("veilleur", "Veilleur", "drop", "#3B82F6", "Réseaux", "Monsieur, la veille du matin est faite.", 3),
+      dag("redacteur", "Rédacteur", "blob", "#8B5CF6", "Réseaux", "Voici trois idées de légendes.", 1200, "user")] }] };
+const DEMO = {
+  get(p) {
+    if (p === "/api/home") return DEMO_HOME;
+    if (p === "/api/agents/status") return { status: { "enqueteur": { state: "working", what: "Travaille" }, "web-designer": { state: "waiting", what: "Attend votre réponse" } } };
+    if (p === "/api/groups") return { groups: [] };
+    if (p === "/api/browser") return { sessions: [], width: 1280, height: 800 };
+    if (p === "/api/connectors") return { connectors: [{ name: "claude.ai Gmail", label: "Gmail", source: "claude.ai", status: "connected", enabled: true, prefix: "mcp__claude_ai_Gmail", icon: "" }], fetched: 1, manage: "https://claude.ai/customize/connectors" };
+    if (p === "/api/connectors/catalog") return { items: [{ slug: "notion", title: "Notion", line: "Chercher et mettre à jour vos pages", cats: ["Productivité"], verified: true, icon: "" }], total: 1, catalog: 1, categories: [] };
+    if (p === "/api/suggestions") return { suggestions: [] };
+    if (p === "/api/checkin") return { freq: "off", choices: { off: "Désactivé", "2x": "Matin et soir", "4h": "Toutes les 4 h" }, agent: { slug: "majordome", name: "Majordome" } };
+    if (p.startsWith("/api/home/agent/")) {
+      const a = [DEMO_HOME.hero, ...DEMO_HOME.sections.flatMap((x) => x.agents)].find((x) => p.endsWith("/" + encodeURIComponent(x.slug))) || DEMO_HOME.hero;
+      return { ...a, model: "sonnet", skills: ["recherche"], memory_files: 4, source: "claudybot", cwd: "C:\ClaudyBot\projects\agents\\" + a.slug,
+        conversations: a.last ? [{ id: a.last.session, title: `${a.name} — conversation`, updated: a.last.updated, messages: 42, last: a.last }] : [] };
+    }
+    if (p === "/api/accounts") return { accounts: [acc("principal", "Compte du PC", "system", "pro"), acc("perso-2-a1b2", "Compte perso 2", "login", "ultra"), acc("secours-c3d4", "Secours", "token", "max", "limite")],
+      settings: { auto_switch: true, notify_switch: true, active: "auto", opus_account: "perso-2-a1b2" }, plans: PLANS,
+      kinds: [{ id: "login", label: "Connexion à l'abonnement (sans clé API)", how: "Lien Claude à ouvrir, puis code à coller ici" }, { id: "token", label: "Jeton longue durée (claude setup-token)", how: "Valable 1 an" }, { id: "apikey", label: "Clé API Console", how: "Facturée à l'usage" }] };
+    if (p === "/api/accounts/usage") return { usage: { principal: { turns: 42, tokens: 1840000, cost: 3.1, limits: 1, switches: 1 }, "perso-2-a1b2": { turns: 17, tokens: 920000, cost: 1.4, limits: 0, switches: 0 } }, switches: [{ ts: new Date().toISOString(), from: "principal", to: "perso-2-a1b2", auto: true }] };
+    if (p === "/api/context") return { window: 1000000, window_label: "1M", setting: "auto", effective: 400000, effective_label: "400K", compacts_at: 367000, tokens: 182000, pct_compact: 49.6, pct_window: 18.2, compactions: 1, how: "1M natif",
+      options: [{ value: "auto", label: "Auto", desc: "Réglé par Anthropic : ~400K" }, { value: "200000", label: "200K", desc: "Économe" }, { value: "400000", label: "400K", desc: "Équilibré" }, { value: "600000", label: "600K" }, { value: "1000000", label: "1M", desc: "Tout le contexte" }],
+      suggestion: { value: "200000", label: "200K", why: "Abonnement Pro : une fenêtre plus petite fait durer votre limite 5 h et hebdo." } };
+    if (p === "/api/storage") return { machine: "PC-BUREAU", disks: DEMO_DISKS, locations: [{ id: "loc-a1b2c3", path: "W:\\ClaudyBot", max_gb: 300, online: true, used: 4.2e9, pct: 1.4, label: "W:\\ClaudyBot" }],
+      assign: {}, paths: { projects: "W:\\ClaudyBot\\projects", agents: "W:\\ClaudyBot\\agents", conversations: "W:\\ClaudyBot\\conversations", memory: "W:\\ClaudyBot\\memory", imports: "W:\\ClaudyBot\\imports", backups: "W:\\ClaudyBot\\backups" },
+      categories: { projects: { label: "Projets locaux", hot: true }, agents: { label: "Dossiers des agents", hot: true }, conversations: { label: "Archive des conversations" }, memory: { label: "Mémoire (copie)" }, imports: { label: "Imports" }, backups: { label: "Sauvegardes" } },
+      suggest: { preferred_present: true, categories: { projects: { root: "W:\\", why: ["disque W: choisi par Monsieur", "USB, ~96 Mo/s (mesuré), 609 Go libres", "plus rapide possible : C:\\ (NVMe)"] } } }, migrations: [] };
+    if (p === "/api/import/sources") return { sources: [{ path: "W:\\Export-Agents", format: "grokbot" }, { path: "W:\\OpenBot-Export\\openbot.zip", format: "zip", size: 65061808 }] };
+    if (p === "/api/import/history") return { imports: [] };
+    if (p === "/api/setup") return { done: false, steps: {}, auto: { accounts: 1, storage_locations: 0, imports: 0 } };
+    if (p === "/api/limits/plan") return { plan: "pro", plan_info: PLANS.pro };
+    return {};
+  },
+  post(p, b) {
+    if (p.startsWith("/api/home/")) return p.endsWith("/start") ? { cwd: "C:\ClaudyBot\projects\agents\demo", agent: "demo" } : { ok: true };
+    if (p === "/api/studio/agent") return { slug: "demo-nouvel-agent", name: b.name };
+    if (p === "/api/accounts" && b.action === "create-login") return { account: { id: "demo-x", label: b.label }, flow: { flow: "0123456789abcdef", state: "waiting_code", url: "https://claude.ai/oauth/authorize?demo=1", expires_in: 600 } };
+    if (p.includes("/code")) return { state: "done" };
+    if (p === "/api/import/plan") return { id: "20261209-120000-abcd", format: "grokbot", total: 1450, skipped: 3, skipped_examples: [{ what: "Agent exclu", why: "agent bloqué (règle de Monsieur)" }],
+      counts: { agent: { "nouveau": 12, "mise à jour": 2, "identique": 40 }, conversation: { "nouveau": 26, "mise à jour": 0, "identique": 0 }, memory: { "nouveau": 31, "mise à jour": 0, "identique": 4 }, skill: { "nouveau": 380, "mise à jour": 0, "identique": 900 } } };
+    if (p.endsWith("/apply")) return { created: 449, replaced: 2 };
+    if (p === "/api/context") return { ok: true, value: b.value, label: b.value === "auto" ? "Auto" : `${Math.round(b.value / 1000)}K` };
+    if (p === "/api/storage/bench") return { bench: { write_mbs: 96, read_mbs: 110, small_files_s: 38 } };
+    if (p === "/api/storage/setup") return { paths: {}, categories: {} };
+    if (p === "/api/setup") return { done: !!b.done || b.step === "done", steps: {} };
+    return { ok: true };
+  },
+};
+export const fmtBytes = (n) => (n == null ? "—" : n >= 1e12 ? (n / 1e12).toFixed(1) + " To" : n >= 1e9 ? Math.round(n / 1e9) + " Go" : n >= 1e6 ? Math.round(n / 1e6) + " Mo" : Math.round(n / 1e3) + " Ko");
+export const fmtTok = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1).replace(".0", "") + "M" : n >= 1e3 ? Math.round(n / 1e3) + "K" : String(n || 0));
+export const KIND_LABEL = { system: "Compte du PC", login: "Abonnement (lien)", token: "Jeton 1 an", apikey: "Clé API" };
+export const STATE_LABEL = { ok: "Prêt", limite: "À sa limite", deconnecte: "Déconnecté", expire_bientot: "Expire bientôt" };

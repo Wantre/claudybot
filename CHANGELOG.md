@@ -1,0 +1,44 @@
+# Changelog
+
+Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions [SemVer](https://semver.org/lang/fr/).
+
+## [Non publié]
+
+## [2.22.0] — 2026-12-10
+Serveur 2.22.0, APK 1.11.0.
+
+### Ajouté
+- **Menu « + »** à la place du trombone : appareil photo, galerie, fichiers ; jusqu'à 10 pièces envoyées ensemble, avec la progression.
+- **Mises à jour depuis GitHub** : canal stable ou bêta, versions signées, retour arrière, application Android à télécharger depuis ClaudyBot.
+- **Notifications avec boutons** Autoriser et Refuser (Android 12 et plus).
+- **Déverrouillage par empreinte**.
+- **Entre vos PC** : synchronisation des agents, de la mémoire et des skills ; sauvegardes chiffrées croisées.
+- **Invité en lecture seule** sur une conversation, par un lien à durée limitée.
+- **Routines sur e-mail reçu** (boîte IMAP lue sans rien marquer).
+- **Carte de la mémoire** et recherche tolérante aux accents et aux pluriels.
+- Depuis la 2.2.0 : agents, groupes, routines, voix sur le PC, navigateur des agents, connecteurs, pages, duel de modèles, santé des PC.
+
+### Corrigé
+- Android : le choix de plusieurs images ou fichiers n'en gardait aucun (une photo vide partait à la place).
+- Windows avec Claude Code installé par npm : un message de plusieurs lignes était coupé par le lanceur `.cmd`.
+- Le contenu reçu d'un webhook ou d'un tour ne peut plus sortir de son bloc de données dans la consigne d'une routine.
+
+## [2.2.0] — 2026-12-09
+Première version publique. Serveur 2.2.0, APK 1.1.0 (`fr.wantre.claudybot`).
+
+### Ajouté
+- **Modèle précis** : catalogue `GET /api/models` (versions exactes, prix, « utilisé ici »), sélecteur dans le composeur et les réglages, Auto conservé ; tout identifiant `claude-*` bien formé est accepté.
+- **Limites** : `GET /api/limits`, écran « Limites » et carte d’accueil (session de 5 h, semaine, Opus semaine, jetons et coût par jour), valeurs estimées signalées, exactes avec `remote/tools/statusline-dump.py`.
+- **Bureau** : même interface à partir de 1000 px (barre latérale), installable en PWA à `http://127.0.0.1:8791`, mode navigateur local avec PIN.
+- **Appareils** et **Journaux** : détection des PC ClaudyBot du tailnet, journal du serveur et audit.
+- **Création du PIN au premier lancement** (aucun PIN par défaut), stockage dans le coffre ou fichier scrypt.
+- **APK 1.1.0** : détection de Tailscale, adresses essayées IP d’abord puis noms MagicDNS, bouton « Tester », liste des PC via `/api/devices`.
+- `tailscale serve` en TCP + protocole PROXY (accès par IP, sans certificat ni pare-feu).
+- Mode démo `?mock`, scripts d’installation Windows et Linux/macOS, modèles de tickets, CI de syntaxe et gitleaks.
+
+### Sécurité
+- Écoute `127.0.0.1` + IP Tailscale uniquement ; pas de contournement des permissions ; délai de permission = refus ; PIN limité à 5 essais ; contrôle de `Origin` sur les flux SSE et les requêtes qui modifient l’état, CORS fermé ; secrets jamais renvoyés. Détails : [SECURITY.md](SECURITY.md).
+
+[Non publié]: https://github.com/Wantre/claudybot/compare/v2.22.0...HEAD
+[2.22.0]: https://github.com/Wantre/claudybot/releases/tag/v2.22.0
+[2.2.0]: https://github.com/Wantre/claudybot/releases/tag/v2.2.0

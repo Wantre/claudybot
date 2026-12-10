@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ClaudyBot Remote — client de test</title><link rel="stylesheet" href="/_test/t.css"></head>
+<body>
+<h1>ClaudyBot Remote · client de test moteur</h1>
+<p class="note">Client minimal pour vérifier le moteur. L'interface réelle est dans <code>remote/app</code>.</p>
+<section id="login"><input id="pin" type="password" inputmode="numeric" placeholder="PIN"><button id="go">Connexion</button></section>
+<section id="main" hidden>
+  <div class="row"><select id="pc"></select><input id="q" placeholder="Recherche"><button id="refresh">Lister</button></div>
+  <ul id="sessions"></ul>
+  <div class="row"><input id="sid" placeholder="session_id (vide = nouvelle)"><input id="cwd" placeholder="cwd (nouvelle session)"></div>
+  <div class="row"><select id="model"></select><select id="effort"><option value="">effort auto</option></select><select id="agent"><option value="">sans agent</option></select><label><input type="checkbox" id="fork"> fork</label></div>
+  <textarea id="msg" rows="3" placeholder="Message"></textarea>
+  <div class="row"><button id="send">Envoyer</button><button id="stop">Stop</button></div>
+  <pre id="out"></pre>
+</section>
+<script src="/_test/t.js"></script>
+</body></html>

@@ -1,0 +1,17 @@
+name: Idée · Feature request
+description: Proposer une amélioration · Suggest an improvement
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes: { label: Besoin, description: Quel problème voulez-vous résoudre ? }
+    validations: { required: true }
+  - type: textarea
+    id: idea
+    attributes: { label: Idée de solution }
+  - type: checkboxes
+    id: safe
+    attributes:
+      label: Sécurité
+      options:
+        - label: Cette idée n’affaiblit aucun des six garde-fous de SECURITY.md
