@@ -1,5 +1,5 @@
 // Compositeur : texte, dictée vocale, pièces jointes, palette de commandes, sélecteurs modèle/effort/agent/PC/projet.
-import { api, cfg, saveCfg } from "../api.js";
+import { api, cfg, saveCfg, projectNew } from "../api.js";
 import { state, set } from "../state.js";
 import { $, $$, el, esc, sheet, settings, setSetting, toast, haptic, glyph } from "../ui.js";
 import { icon } from "../icons.js";
@@ -108,9 +108,12 @@ export function createComposer({ readOnly = false, needProject = false, onSend, 
   const grow = () => { ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight, 168) + "px"; };
   const valid = () => {
     const empty = !ta.value.trim() && !files.length; send.disabled = readOnly || empty;
-    const callBtn = c.querySelector("#call"); if (!callBtn || !onCall) return;
-    const run = c.classList.contains("running"), show = empty && !readOnly;   // champ vide : le bouton d'envoi devient « Appel » (même pendant un tour)
-    callBtn.hidden = !show; send.hidden = show || run;
+    const run = c.classList.contains("running"), callBtn = c.querySelector("#call");
+    const show = !!(callBtn && onCall) && empty && !readOnly;   // champ vide : le bouton d'envoi devient « Appel » (même pendant un tour)
+    if (callBtn) callBtn.hidden = !show;
+    send.hidden = show || (run && empty);
+    c.classList.toggle("typed", !empty);
+    send.setAttribute("aria-label", run ? "Envoyer après ce tour" : "Envoyer");
   };
 
   // ---- palette
@@ -367,7 +370,11 @@ export function createComposer({ readOnly = false, needProject = false, onSend, 
   paintCtx(); valid();
   return {
     el: c, focus: () => ta.focus(), setText: (t) => { ta.value = t; grow(); valid(); },
-    setRunning(on) { send.hidden = on; stop.hidden = !on; c.classList.toggle("running", on); valid(); },
+    setRunning(on) { stop.hidden = !on; c.classList.toggle("running", on); valid(); },
+    /** Renvoie un message mis en attente, tel qu'il avait été préparé. */
+    resend: (b) => onSend(b),
+    /** Rend au champ un texte qui n'est pas parti, sans écraser ce qui y est. */
+    addText(t) { if (!t) return; ta.value = [ta.value.trim(), t].filter(Boolean).join("\n\n"); grow(); valid(); keepNow(); },
     /** Bouton d'une réponse (bloc cbui « actions ») : envoie ce texte avec les réglages du compositeur. */
     sendText(text) {
       if (needProject && !project && !eph) { ta.value = text; grow(); valid(); toast("Choisissez d'abord un projet."); projectSheet((p) => { project = p; paintCtx(); }); return false; }
@@ -487,17 +494,31 @@ export function pcSheet(after) {
   const sel = cfg.pc || state.me?.pc;
   const body = el(`<div class="pick-list" role="radiogroup" aria-label="PC">${pcs.map((p) => { const st = state.pcStatus[p.name] || { online: true };
     return `<button type="button" role="radio" aria-checked="${p.name === sel}" class="pick ${p.name === sel ? "on" : ""}" data-pc="${esc(p.name)}" ${st.online ? "" : "disabled"}>
-    <span class="pick-ic ${st.online ? "on" : "off"}">${icon("pc")}</span><span class="pick-main"><b>${esc(p.name)}</b><small>${p.self ? "Ce serveur" : "Relayé via le serveur"}${st.latency ? ` · ${st.latency} ms` : st.online ? "" : " · hors ligne"}</small></span><span class="radio" aria-hidden="true"></span></button>`; }).join("")}</div>`);
-  const sh = sheet({ title: "PC", sub: "Où Claude Code s'exécute", body, onClose: after });
-  $$(".pick", body).forEach((b) => b.onclick = () => { haptic(6); saveCfg({ pc: b.dataset.pc }); toast(`PC actif : ${b.dataset.pc}`); sh.close(); });
+    <span class="pick-ic ${st.online ? "on" : "off"}">${icon("pc")}</span><span class="pick-main"><b>${esc(p.name)}</b><small>${p.self ? "Ce serveur" : "Relayé via le serveur"}${st.latency ? ` · ${st.latency} ms` : st.online ? "" : " · hors ligne"}</small></span><span class="radio" aria-hidden="true"></span></button>`; }).join("")}
+    <a class="pick pick-cloud" href="#/cloud"><span class="pick-ic on">${icon("globe")}</span><span class="pick-main"><b>Cloud Claude</b><small>Chez Anthropic : tâches et conversations cloud</small></span>${icon("chev")}</a></div>`);
+  const sh = sheet({ title: "Appareil", sub: "Où Claude s'exécute", body, onClose: after });
+  $("a.pick-cloud", body).onclick = () => { haptic(6); sh.close(); };
+  $$("button.pick", body).forEach((b) => b.onclick = () => { haptic(6); saveCfg({ pc: b.dataset.pc }); toast(`PC actif : ${b.dataset.pc}`); sh.close(); });
 }
 
 export async function projectSheet(cb) {
   const ps = await api.projects().catch(() => []);
   const body = el(`<ul class="pick-list">${ps.map((p) => `<li><button type="button" class="pick" data-id="${esc(p.id)}" ${p.read_only ? "disabled" : ""}>${glyph(p.id, 40)}
     <span class="pick-main"><b>${esc(p.name || p.id)}</b><small class="mono">${esc(p.cwd || "")}</small></span>${p.read_only ? `<span class="tag lock">${icon("lock")}Protégé</span>` : ""}</button></li>`).join("")}</ul>`);
-  const sh = sheet({ title: "Projet", sub: "Dossier de travail du nouveau tour", body });
+  const form = el(`<form class="pj-new"><label class="sr-only" for="pj-name">Nom du nouveau projet ou chemin d'un dossier</label>
+    <input class="input" id="pj-name" placeholder="${ps.length ? "Nouveau projet…" : "Nom de votre premier projet"}" maxlength="240" autocomplete="off">
+    <button type="submit" class="btn primary">${icon("plus")}Créer</button></form>
+    <p class="hint">Ou collez le chemin d'un dossier du PC, par exemple C:\\Jeux\\MonMod.</p>`);
+  const wrap = el(`<div></div>`); wrap.append(...(ps.length ? [body] : []), form);
+  const sh = sheet({ title: "Projet", sub: "Dossier de travail du nouveau tour", body: wrap });
   $$(".pick", body).forEach((b) => b.onclick = () => { const p = ps.find((x) => x.id === b.dataset.id); cb({ ...p, name: p.name || p.id }); sh.close(); });
+  const f = $("form", wrap);
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    const v = $("#pj-name", f).value.trim(); if (!v) return;
+    try { const p = await projectNew(/^[a-z]:[\\/]|^\\\\/i.test(v) ? { path: v } : { name: v }); haptic(10); cb(p); sh.close(); toast(`Projet « ${p.name} » prêt.`); }
+    catch (err) { toast(err.message, { kind: "err" }); }
+  };
 }
 
 // ---- Modes renforcés : UltraCode (officiel, violet, selon le compte) et Profond (ClaudyBot, jade, partout)

@@ -44,6 +44,7 @@ export async function scanQR() {
 }
 
 const row = (ic, title, sub, right = icon("chev"), attrs = "") => `<button type="button" class="set-row" ${attrs}><span class="set-ic">${icon(ic)}</span><span class="set-main"><b>${title}</b>${sub ? `<small>${sub}</small>` : ""}</span>${right}</button>`;
+const tile = (ic, title, a) => `<button type="button" class="set-tile" data-a="${a}">${icon(ic)}<span>${title}</span></button>`;
 const sw = (on) => `<span class="switch ${on ? "on" : ""}" aria-hidden="true"><i></i></span>`;
 const toggleRow = (ic, title, sub, key, on) => `<button type="button" class="set-row" role="switch" aria-checked="${on}" data-toggle="${key}"><span class="set-ic">${icon(ic)}</span><span class="set-main"><b>${title}</b>${sub ? `<small>${sub}</small>` : ""}</span>${sw(on)}</button>`;
 const segRow = (ic, title, key, opts) => `<div class="set-row static"><span class="set-ic">${icon(ic)}</span><span class="set-main"><b id="lb-${key}">${title}</b>
@@ -97,24 +98,15 @@ export async function render(root, { setBar }) {
       <div><p class="display small">Monsieur</p><p class="mono">${esc(state.me?.login || "")}</p>
       <p class="pf-st ${live ? "ok" : "demo"}"><span class="dot" aria-hidden="true"></span>${live ? `Connecté · ${esc(state.me?.pc || "")}` : "Mode démo"}</p></div></section>
 
-    <h2 class="group">ClaudyBot</h2><div class="set-card">
-      ${row("wand", "Assistant de démarrage", "Comptes, stockage, contexte, import en 2 minutes", icon("chev"), "data-a=cbwiz")}
-      ${row("file", "Pages", "Les aperçus que vous avez gardés", icon("chev"), "data-a=cbpg")}
-      ${row("layers", "Duel de modèles", "La même question à deux modèles", icon("chev"), "data-a=cbdu")}
-      ${row("route", "Échanges entre agents", "Qui a demandé quoi à qui, arrêt et pause", icon("chev"), "data-a=cbex")}
-      ${row("eye", "Contrôle du bureau", "Prêter une fenêtre du PC à Claude, la suivre, l'arrêter", icon("chev"), "data-a=cbbd")}
-      ${row("pc", "Santé des PC", "Disque, erreurs, nouveautés de Claude Code", icon("chev"), "data-a=cbhl")}
-      ${row("download", "Mises à jour", "Vos PC et l'application, depuis GitHub, avec retour arrière", icon("chev"), "data-a=cbmaj")}
-      ${row("refresh", "Entre vos PC", "Mêmes agents et mémoire, sauvegardes chiffrées", icon("chev"), "data-a=cbepc")}
-      ${row("bolt", "Skills", "Installer (lien GitHub), activer, configurer, pour Claude et les agents", icon("chev"), "data-a=cbsk")}
-      ${row("plug", "Connecteurs et plugins", "Vos connecteurs Claude, le catalogue officiel, les plugins", icon("chev"), "data-a=cbext")}
-      ${row("mic", "Voix", "Écoute, parole, langue, modèles gratuits à télécharger", icon("chev"), "data-a=cbvox")}
-      ${row("globe", "Navigateur des agents", "Voir la page en direct, prendre la main, se connecter", icon("chev"), "data-a=cbnav")}
-      ${row("clock", "Pendant ton absence", "Routines, échanges entre agents, tours finis", icon("chev"), "data-a=cbabs")}
-      ${row("key", "Comptes Claude", "Plusieurs comptes, bascule automatique à la limite", icon("chev"), "data-a=cbacc")}
-      ${row("archive", "Stockage", "Disque W: ou autre, vitesse, emplacements, maximum", icon("chev"), "data-a=cbsto")}
-      ${row("sliders", "Fenêtre de contexte", "Auto, 200K, 400K, 1M…", icon("chev"), "data-a=cbctx")}
-      ${row("layers", "Importer", "Grok Bot, OpenBot ou un dossier", icon("chev"), "data-a=cbimp")}</div>
+    <h2 class="group">Créer et suivre</h2><div class="set-tiles">
+      ${tile("layers", "Artefacts", "cbpg")}${tile("globe", "Cloud Claude", "cbcloud")}${tile("clock", "Pendant ton absence", "cbabs")}
+      ${tile("route", "Échanges d'agents", "cbex")}${tile("layers", "Duel de modèles", "cbdu")}${tile("wand", "Assistant de démarrage", "cbwiz")}</div>
+    <h2 class="group">Capacités de Claude</h2><div class="set-tiles">
+      ${tile("bolt", "Skills", "cbsk")}${tile("plug", "Connecteurs et plugins", "cbext")}${tile("mic", "Voix", "cbvox")}
+      ${tile("globe", "Navigateur des agents", "cbnav")}${tile("eye", "Contrôle du bureau", "cbbd")}${tile("sliders", "Fenêtre de contexte", "cbctx")}</div>
+    <h2 class="group">Vos PC et comptes</h2><div class="set-tiles">
+      ${tile("key", "Comptes Claude", "cbacc")}${tile("download", "Mises à jour", "cbmaj")}${tile("pc", "Santé des PC", "cbhl")}
+      ${tile("refresh", "Entre vos PC", "cbepc")}${tile("archive", "Stockage", "cbsto")}${tile("layers", "Importer", "cbimp")}</div>
 
     <h2 class="group">Connexion</h2><div class="set-card">
       ${row("globe", "Serveur", esc(cfg.base || location.origin), icon("chev"), "data-a=server")}
@@ -198,7 +190,7 @@ export async function render(root, { setBar }) {
       const a = b.dataset.a; haptic(6);
       if (a === "devices") { location.hash = "#/appareils"; return; }
       if (a === "limits") { location.hash = "#/limites"; return; }
-      const cbr = { cbwiz: "#/assistant", cbacc: "#/comptes", cbsto: "#/stockage", cbctx: "#/contexte", cbimp: "#/importer", cbsk: "#/skills", cbext: "#/extensions", cbnav: "#/navigateur", cbvox: "#/voix", cbabs: "#/absence", cbpg: "#/pages", cbdu: "#/duel", cbex: "#/echanges", cbhl: "#/sante", cbmaj: "#/maj", cbepc: "#/entre-pc", cbbd: "#/bureau" }[a];
+      const cbr = { cbwiz: "#/assistant", cbacc: "#/comptes", cbsto: "#/stockage", cbctx: "#/contexte", cbimp: "#/importer", cbsk: "#/skills", cbext: "#/extensions", cbnav: "#/navigateur", cbvox: "#/voix", cbabs: "#/absence", cbpg: "#/artefacts", cbcloud: "#/cloud", cbdu: "#/duel", cbex: "#/echanges", cbhl: "#/sante", cbmaj: "#/maj", cbepc: "#/entre-pc", cbbd: "#/bureau" }[a];
       if (cbr) { location.hash = cbr; return; }
       if (a === "logs") { location.hash = "#/journaux"; return; }
       if (a === "permrules") return rulesSheet();

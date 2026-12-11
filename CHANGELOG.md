@@ -4,6 +4,24 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), ver
 
 ## [Non publié]
 
+## [2.24.0] — 2026-12-11
+Serveur 2.24.0, APK 1.11.0 (inchangé), premier logiciel Windows.
+
+### Ajouté
+- **ClaudyBot pour Windows** (`ClaudyBot-Setup.exe`) : installe sans droits d'administrateur, puis ouvre l'application dans sa fenêtre. Désinstallation depuis Windows.
+- **Artefacts** : galerie des pages publiées par Claude sur vos PC, par ClaudyBot (outil `artifact_publish`) et ajoutées à la main ; carte dans la conversation.
+- **Cloud Claude** : lancer, ajouter par un lien, écrire à une conversation ; conversations de vos PC visibles sur claude.ai.
+- **Menu de conversation** : épingler, renommer, dupliquer, partager, archiver, section, non lu, style de réponse, PC éveillé, corbeille restaurable.
+- **Nouveau projet** depuis l'application ; **recherche par le sens** si Ollama est présent sur le PC.
+
+### Corrigé
+- Sans Tailscale, le PC lui-même refusait tout : l'application s'utilise maintenant sur ce PC avec le PIN.
+- Un nouvel utilisateur sans historique n'avait aucun projet à choisir.
+- Le faux `python` du Microsoft Store n'est plus pris pour Python ; Claude Code est trouvé même hors du PATH.
+- Relancer l'installeur ne remet plus à zéro le port, le nom et l'écoute Tailscale.
+- Sur ordinateur, Entrée pendant un tour lançait un second tour en parallèle : le message attend désormais la fin du tour.
+- Pendant que Claude écrivait, la conversation ramenait tout en bas : on peut remonter et lire, le suivi ne reprend qu'une fois revenu en bas.
+
 ## [2.23.1] — 2026-12-11
 ### Ajouté
 - **Tout arrêter sur ce PC** (écran Bureau) : reprend les fenêtres prêtées, interrompt les tours de Claude en cours et ferme les navigateurs des agents.

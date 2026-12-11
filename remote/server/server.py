@@ -11,13 +11,13 @@ from core import common, router, vault, redact, routines as routines_mod  # noqa
 from remote.server import sessions, auth, runs, push, engine, logs, tsnet, models, limits, find, costs, resume, quota, pages, forge  # noqa: E402
 from remote.server.voice import hub as voicehub  # noqa: E402  (2.19.0)
 from remote.server import updater, biometric, pcsync, safebox, claudy_ext3  # noqa: E402  (2.21.0)
-from remote.server import guest  # noqa: E402  (2.22.0)
+from remote.server import guest, newproject  # noqa: E402  (2.22.0, 2.24.0)
 from remote.server import desktop  # noqa: E402  (2.23.0)
 from remote.server import claudy_ext, agenthome, pinsync, convsync, agentlink, modes, devicelink, ephemeral, autostart, richui, taskboard, ghcli, pcapp, scheduler, groups, suggest, connectors, browser, triggers  # noqa: E402  (ClaudyBot: comptes, contexte, stockage, import, assistant, accueil agents)
 
 APP = ROOT / "remote" / "app"          # real UI (designer)
 TESTC = ROOT / "remote" / "testclient"  # minimal test client
-VERSION = "2.23.1"
+VERSION = "2.24.0"
 EFFORTS = ["low", "medium", "high", "xhigh", "max"]
 SENT = {}   # envois récents identifiés par l'app (file hors ligne) -> réponse déjà donnée
 MODELS = [{"id": "auto", "label": "Auto (routeur)"}, {"id": "haiku", "label": "Haiku — rapide"},
@@ -87,6 +87,25 @@ def agents_list():
     out += [{"slug": a["slug"], "name": a["name"], "model": a.get("model"), "role": a.get("role"), "purpose": a.get("purpose", "")[:140]}
             for a in reg if a.get("slug") not in have]
     return out
+
+def peer_gather(path, login, timeout=7):
+    """La même question à tous les autres PC, en parallèle : {nom: réponse}. Un PC éteint ne bloque pas les autres."""
+    res = {}
+    hd = {"X-CBR-Login": login, "X-CBR": "1"}
+    tok = vault.get("REMOTE_PROXY_TOKEN")
+    if tok:
+        hd["X-CBR-Proxy-Token"] = tok
+
+    def get(name, peer):
+        try:
+            r, _ = peer_open(peer, path, hd, timeout=timeout - 1)
+            if getattr(r, "code", 200) < 400:
+                res[name] = json.loads(r.read() or b"{}")
+        except Exception:
+            pass
+    th = [threading.Thread(target=get, args=(n, pr), daemon=True) for n, pr in peers().items()]
+    [t.start() for t in th]; [t.join(timeout) for t in th]
+    return res
 
 def merge_peer_sessions(local, q, login):
     """Toutes les conversations Claude de tous les PC, en une liste. Une conversation présente sur plusieurs PC (synchronisée)
@@ -274,7 +293,7 @@ class H(http.server.BaseHTTPRequestHandler):
 
     def body(self):
         n = int(self.headers.get("Content-Length") or 0)
-        lim = 22_000_000 if self.path.startswith("/api/upload") else 70_000_000 if self.path.startswith("/api/files/save") else 30_000_000 if self.path.startswith("/api/storage/replica/") else 2_000_000 if self.path.startswith(("/api/ext/", "/api/studio/")) else 8_000_000 if self.path.startswith("/api/voice/stt") else 30_000_000 if self.path.startswith("/api/peer/sync/put") else 5_000_000 if self.path.startswith("/api/peer/safebox") else 400_000   # uploads: 15 MB file -> ~20 MB base64 ; save: 50 MB
+        lim = 22_000_000 if self.path.startswith("/api/upload") else 70_000_000 if self.path.startswith("/api/files/save") else 30_000_000 if self.path.startswith("/api/storage/replica/") else 20_000_000 if self.path.startswith("/api/artifacts") else 2_000_000 if self.path.startswith(("/api/ext/", "/api/studio/")) else 8_000_000 if self.path.startswith("/api/voice/stt") else 30_000_000 if self.path.startswith("/api/peer/sync/put") else 5_000_000 if self.path.startswith("/api/peer/safebox") else 400_000   # uploads: 15 MB file -> ~20 MB base64 ; save: 50 MB
         if n > lim:
             self.rfile.read(min(n, lim)) if n <= 2 * lim else None
             return {}
@@ -353,6 +372,65 @@ class H(http.server.BaseHTTPRequestHandler):
             data = r.read(); self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data)
 
     # ---------- static
+    def artifact(self, rest, login):
+        """Fichier d'un artefact (2.24), dans son bac à sable. /artifact/@PC/<id>/… : celui d'un autre PC, relayé."""
+        from remote.server import artifacts
+        rest = urllib.parse.unquote(rest)
+        prefix, pc = "/artifact/", None
+        if rest.startswith("@"):
+            pc, _, rest = rest[1:].partition("/")
+            prefix += "@" + urllib.parse.quote(pc) + "/"
+        head, slash, rel = rest.partition("/")
+        aid, _, ticket = head.partition("~")
+        if not slash:
+            self.send_response(301); self.send_header("Location", prefix + urllib.parse.quote(head, safe="~") + "/"); self.send_header("Content-Length", "0"); self.end_headers(); return
+        host = self.headers.get("Host") or ""
+        if not re.fullmatch(r"[A-Za-z0-9.:\[\]-]{1,200}", host) or not artifacts.ID.match(aid):
+            return self.send_json({"error": "artefact inconnu"}, 404)
+        if not (self.proxied_req or (ticket and artifacts.ticket_ok(ticket, aid, pc or "")) or auth.session(self.token(), login)):
+            return self.send_json({"error": "adresse expirée : rouvrez l'artefact depuis l'application"}, 401)
+        scheme = "https" if self.headers.get("X-Forwarded-Proto") == "https" or ".ts.net" in host else "http"
+        base = f"{scheme}://{host}{prefix}{head}/"
+        try:
+            if pc and pc != me_name():
+                peer = peers().get(pc)
+                if not peer:
+                    raise KeyError("PC inconnu")
+                hd = {"X-CBR-Login": login, "X-CBR": "1"}
+                tok = vault.get("REMOTE_PROXY_TOKEN")
+                if tok:
+                    hd["X-CBR-Proxy-Token"] = tok
+                r, _ = peer_open(peer, "/artifact/" + aid + "/" + urllib.parse.quote(rel), hd, timeout=60)
+                if getattr(r, "code", 200) >= 400:
+                    raise KeyError("artefact introuvable sur " + pc)
+                data, ctype = r.read(), r.headers.get("Content-Type") or "application/octet-stream"
+            else:
+                data, ctype = artifacts.serve(aid, rel)
+            code = 200
+        except KeyError as e:
+            data, ctype, code = f"<!doctype html><meta charset=utf-8><p style=font-family:system-ui>{html.escape(str(e).strip(chr(39)))}".encode(), "text/html; charset=utf-8", 404
+        except OSError:
+            data, ctype, code = "<!doctype html><meta charset=utf-8><p>Ce PC ne répond pas.".encode(), "text/html; charset=utf-8", 502
+        start, end = 0, len(data) - 1
+        rng = re.fullmatch(r"bytes=(\d*)-(\d*)", self.headers.get("Range") or "")   # lecture et avance rapide du son et des vidéos
+        if code == 200 and rng and (rng.group(1) or rng.group(2)):
+            start = int(rng.group(1)) if rng.group(1) else max(0, len(data) - int(rng.group(2)))
+            end = min(int(rng.group(2)), end) if rng.group(1) and rng.group(2) else end
+            code = 206 if start <= end else 416
+        body = data[start:end + 1] if code == 206 else b"" if code == 416 else data
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Accept-Ranges", "bytes")
+        if code == 206:
+            self.send_header("Content-Range", f"bytes {start}-{end}/{len(data)}")
+        self.send_header("Content-Security-Policy", artifacts.csp(base))
+        self.send_header("Access-Control-Allow-Origin", "*")   # la page, isolée, relit ses propres fichiers ; l'adresse est secrète et réservée au tailnet
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Cache-Control", "private, max-age=60")
+        self.end_headers(); self.wfile.write(body)
+
     def page(self, pid, q):
         """Page d'un artefact (2.20) : contenu produit par Claude, toujours servi dans un bac à sable (voir pages.CSP)."""
         try:
@@ -473,6 +551,8 @@ class H(http.server.BaseHTTPRequestHandler):
             login, _ = self.who()   # static shell: identity still required (tailnet only)
             if login and p.startswith("/page/"):
                 self.page(p[len("/page/"):], q)
+            elif login and p.startswith("/artifact/"):
+                self.artifact(p[len("/artifact/"):], login)
             elif login:
                 self.static(p)
             return
@@ -578,6 +658,9 @@ class H(http.server.BaseHTTPRequestHandler):
                 sl = agenthome._cwd_slug(x["cwd"]) if names else None
                 if sl and sl in names:   # dossier d'un agent : son nom, pas son identifiant
                     x["name"] = names[sl]; x["agent"] = sl
+            ps = newproject.merge(ps)
+            for x in ps:
+                x.setdefault("read_only", read_only(x["cwd"]))
             return J({"projects": ps, "roots": [str(common.root())] + rcfg().get("project_roots", [])})
         if p == "/api/sessions":
             ss = engine.apply_meta(sessions.list_sessions(q.get("project"), q.get("q"), int(q.get("limit", 100))))
@@ -591,7 +674,8 @@ class H(http.server.BaseHTTPRequestHandler):
                     s.pop("ephemeral", None)   # la liste est en cache : ne pas garder une ancienne étiquette
             if q.get("all") and not self.proxied_req and not q.get("project"):
                 ss = merge_peer_sessions(ss, q, login)
-            return J({"sessions": ss})
+            from remote.server import conv
+            return J({"sessions": conv.apply(ss), "sections": conv.sections()})
         if p == "/api/search":
             if q.get("all"):   # recherche globale (2.19)
                 roots = [x["cwd"] for x in sessions.list_projects() if x["cwd"] and (allowed_cwd(x["cwd"]) or read_only(x["cwd"]))]
@@ -1124,6 +1208,8 @@ class H(http.server.BaseHTTPRequestHandler):
                 ments = []
             agent_args = list(agent_args) + modes.append_args(voice=bool(b.get("voice")), profond=boost == "profond", location=loc, mentions=ments,
                                                               extra=[groups.prompt(group, gtargets)] if group else None, suggest=True)
+            from remote.server import conv
+            agent_args = conv.style_args(b.get("style"), agent_args)   # style de sortie choisi pour la conversation (2.24)
             if boost and model in (None, "", "auto"):
                 model = "opus"   # chef d'orchestre : le modèle le plus fort ; les sous-agents gardent chacun le leur
             run = runs.start(port, msg, cwd, sid, model, effort, agent, done, login, bool(b.get("fork")),
@@ -1412,6 +1498,15 @@ def main():
         return run.id
     resume.STARTER, resume.BUSY = resume_turn, runs.running_for
     voicehub.background()   # listes de modèles relues une fois par jour, mises à jour des voix installées (2.19.0)
+    def _artifacts_watch():   # 2.24 : garder la copie des artefacts tant que leurs fichiers existent encore
+        from remote.server import artifacts
+        while True:
+            try:
+                artifacts.scan(force=True)
+            except Exception as e:
+                logs.exc("artefacts", e)
+            time.sleep(300)
+    threading.Thread(target=_artifacts_watch, daemon=True).start()
     threading.Thread(target=pcapp.ensure, daemon=True).start()   # raccourcis de l'app PC, une seule fois (2.14.0)   # GitHub CLI installé tout seul s'il manque (2.14.0)   # conversations des agents : mêmes sur tous les PC
     threading.Thread(target=ephemeral.loop, args=(rcfg, lambda: [r.meta.get("cwd") for r in runs.RUNS.values() if not r.done]), daemon=True).start()
     if not rcfg().get("ultracode_probe_off"):

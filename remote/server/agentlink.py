@@ -28,7 +28,9 @@ AUTO_ALLOW = {"mcp__cbremote__browser_look", "mcp__cbremote__browser_scroll", "m
               # cartes et trajets : lecture seule de services publics (OpenStreetMap) — rien à approuver
               "mcp__cbremote__geo_search", "mcp__cbremote__geo_route", "mcp__cbremote__trajet",
               # bureau : ces outils posent eux-mêmes la question (ou le prêt de Monsieur la couvre)
-              *("mcp__cbremote__desktop_" + x for x in ("look", "click", "type", "key", "scroll"))}
+              *("mcp__cbremote__desktop_" + x for x in ("look", "click", "type", "key", "scroll")),
+              # artefacts : une page gardée sur ce PC, visible par Monsieur seul — rien à approuver
+              "mcp__cbremote__artifact_publish"}
 ASK_WAIT = 1800       # une question à Monsieur attend 30 min au plus
 SECRET_NAME = re.compile(r"^[A-Z][A-Z0-9_]{1,47}$")
 
@@ -623,6 +625,15 @@ def handle(body, port):
         return browser_op(body, parent)
     if act == "desktop":
         return desktop_op(body, parent)
+    if act == "artifact":
+        from remote.server import artifacts
+        try:
+            a = artifacts.publish(body.get("title"), body.get("content"), body.get("path"), body.get("kind"), body.get("files"), body.get("description"),
+                                  cwd=parent.meta.get("cwd"), session=parent.session_id, aid=body.get("id"))
+        except (ValueError, OSError) as e:
+            return {"error": str(e)}
+        runs.emit_up(parent, {"t": "artifact", "id": a["id"], "title": a["title"], "url": a["url"], "versions": a["versions"]})
+        return {"ok": True, "id": a["id"], "url": a["url"], "note": "Monsieur le voit dans la conversation et dans l'écran Artefacts."}
     if act == "geo":
         from remote.server import richui
         try:

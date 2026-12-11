@@ -53,8 +53,18 @@ if ((Test-Path "$OldRoot\state") -and -not (Test-Path "$Root\core") -and ($Root 
 }
 $man = @{ ts = (Get-Date -Format s); root = $Root; created = @(); runkey = $false; serve = $false; local_before = $null }
 # 1. prérequis
-$py = (Get-Command python -ErrorAction SilentlyContinue).Source
-if (-not $py) { throw "Python introuvable (python sur le PATH requis)" }
+function Find-Python {
+  # « python » peut être le raccourci du Microsoft Store : on exécute chaque candidat avant de le retenir
+  $c = @(Get-Command python -All -ErrorAction SilentlyContinue | ForEach-Object { $_.Source })
+  $launcher = (Get-Command py -ErrorAction SilentlyContinue).Source
+  if ($launcher) { try { $c += (& $launcher -3 -c "import sys;print(sys.executable)" 2>$null) } catch { } }
+  $c += @(Get-ChildItem "$env:LOCALAPPDATA\Programs\Python\Python3*\python.exe", "$env:ProgramFiles\Python3*\python.exe" -ErrorAction SilentlyContinue | Sort-Object FullName -Descending | ForEach-Object { $_.FullName })
+  foreach ($p in $c) {
+    if ($p -and (Test-Path $p)) { try { if ((& $p -c "import sys;print(int(sys.version_info>=(3,10)))" 2>$null) -eq "1") { return $p } } catch { } }
+  }
+}
+$py = Find-Python
+if (-not $py) { L "Python 3.10 ou plus récent est introuvable."; throw "Installez Python depuis https://www.python.org/downloads/ (cochez « Add python.exe to PATH »), puis relancez." }
 $pyw = Join-Path (Split-Path $py) "pythonw.exe"; if (-not (Test-Path $pyw)) { $pyw = $py }
 L "python : $py"
 $node = (Get-Command node -ErrorAction SilentlyContinue).Source; L ("node : " + ($(if ($node) { $node } else { "absent (push désactivé)" })))
@@ -79,12 +89,17 @@ $e2e = Join-Path $Root "e2e-test"; New-Item -ItemType Directory -Force $e2e | Ou
 # 3. config locale (fusion, sauvegarde avant)
 $lf = Join-Path $Root "config\claudybot.local.json"
 $local = if (Test-Path $lf) { $man.local_before = (Get-Content $lf -Raw); $man.local_before | ConvertFrom-Json } else { [pscustomobject]@{} }
-$me = $null; try { $st = & tailscale status --json | ConvertFrom-Json; $me = $st.User."$($st.Self.UserID)".LoginName } catch {}
+$tsExe = (Get-Command tailscale -ErrorAction SilentlyContinue).Source
+if (-not $tsExe -and (Test-Path "$env:ProgramFiles\Tailscale\tailscale.exe")) { $tsExe = "$env:ProgramFiles\Tailscale\tailscale.exe" }
+$me = $null; if ($tsExe) { try { $st = & $tsExe status --json | ConvertFrom-Json; $me = $st.User."$($st.Self.UserID)".LoginName } catch {} }
+if (-not $me) { L "Tailscale absent ou non connecté : l'application marche sur ce PC. Pour le téléphone, installez Tailscale puis relancez cet installeur avec -Serve." }
 $rc = if ($local.PSObject.Properties["remote"]) { $local.remote } else { [pscustomobject]@{} }
 $rc | Add-Member -Force NoteProperty enabled $true
-$rc | Add-Member -Force NoteProperty port $Port
-$rc | Add-Member -Force NoteProperty name $Name
-$rc | Add-Member -Force NoteProperty bind_tailscale ([bool]$BindTailscale)   # défaut : accès par tailscale serve (HTTPS), pas de pare-feu à toucher
+# relancer l'installeur (mise à jour) garde les réglages en place, sauf option donnée explicitement
+foreach ($k in @(@("port", "Port", $Port), @("name", "Name", $Name), @("bind_tailscale", "BindTailscale", [bool]$BindTailscale))) {
+  if ($PSBoundParameters.ContainsKey($k[1]) -or -not $rc.PSObject.Properties[$k[0]]) { $rc | Add-Member -Force NoteProperty $k[0] $k[2] }
+}   # défaut : accès par tailscale serve, pas de pare-feu à toucher
+$Port = [int]$rc.port
 if ($TrustNodes) { $rc | Add-Member -Force NoteProperty peer_nodes @($TrustNodes) }   # PC pairs reconnus par identité Tailscale (sans secret)
 if ($me -and -not ($rc.PSObject.Properties["allowed_logins"] -and $rc.allowed_logins)) { $rc | Add-Member -Force NoteProperty allowed_logins @($me) }
 $pr = @($e2e) + $ProjectRoots + @($(if ($rc.PSObject.Properties["project_roots"]) { $rc.project_roots } else { @() })) | Select-Object -Unique
@@ -93,7 +108,7 @@ if ($Peers) { $rc | Add-Member -Force NoteProperty peers @($Peers | ForEach-Obje
 if ($Serve) { $rc | Add-Member -Force NoteProperty proxy_protocol $true }
 $local | Add-Member -Force NoteProperty remote $rc
 [IO.File]::WriteAllText($lf, ($local | ConvertTo-Json -Depth 8), (New-Object Text.UTF8Encoding($false)))
-L "config locale : allowed_logins=$(@($rc.allowed_logins).Count) identité(s), peers=$(@($rc.peers).Count), project_roots=$(@($pr).Count)"
+L "config locale : allowed_logins=$(@($rc.allowed_logins | Where-Object { $_ }).Count) identité(s), peers=$(@($rc.peers | Where-Object { $_ }).Count), project_roots=$(@($pr).Count)"
 # 4. secrets : jeton de proxy généré dans le coffre (jamais affiché). PIN : Monsieur lui-même (setup pin).
 Push-Location $Root
 $env:CLAUDYBOT_ROOT = $Root
@@ -108,8 +123,9 @@ if (-not $NoStart) {
   $arg = "`"$(Join-Path $Root 'remote\server\server.py')`""
   if ($busy) { $arg += " --replace"; L "port $Port déjà écouté : la nouvelle version demande à l'ancienne de s'arrêter proprement (rien n'est tué)" }
   # Win32_Process.Create : le serveur survit à la fin d'une session ssh (hors job de sshd), sans admin, fenêtre cachée
-  $r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = "`"$pyw`" $arg"; CurrentDirectory = $Root }
-  if ($r.ReturnValue -ne 0) { Start-Process -FilePath $pyw -ArgumentList $arg -WorkingDirectory $Root -WindowStyle Hidden }
+  # un coffre à part (essais) n'est transmis qu'à un processus enfant ordinaire
+  $r = if ($env:CLAUDYBOT_VAULT_SERVICE) { $null } else { Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = "`"$pyw`" $arg"; CurrentDirectory = $Root } }
+  if (-not $r -or $r.ReturnValue -ne 0) { Start-Process -FilePath $pyw -ArgumentList $arg -WorkingDirectory $Root -WindowStyle Hidden }
   Start-Sleep 4
   $ok = Get-NetTCPConnection -State Listen -LocalPort $Port -LocalAddress 127.0.0.1 -ErrorAction SilentlyContinue
   L ("serveur : " + $(if ($ok) { "à l'écoute sur 127.0.0.1:$Port (PID $($ok[0].OwningProcess))" } else { "PAS démarré — voir state\errors.jsonl" }))

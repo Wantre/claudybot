@@ -5,8 +5,8 @@ import { $, $$, esc, skeleton, when, haptic } from "../ui.js";
 import { icon } from "../icons.js";
 import { item, openViewer } from "../media.js";
 
-const KINDS = [["", "Tout"], ["conversations", "Conversations"], ["fichiers", "Fichiers"], ["memoire", "Mémoire"], ["skills", "Skills"], ["journaux", "Journaux"]];
-const ICONS = { conversations: "chat", fichiers: "file", memoire: "brain", skills: "puzzle", journaux: "terminal" };
+const KINDS = [["", "Tout"], ["conversations", "Conversations"], ["sens", "Par le sens"], ["fichiers", "Fichiers"], ["memoire", "Mémoire"], ["skills", "Skills"], ["journaux", "Journaux"]];
+const ICONS = { conversations: "chat", sens: "spark", fichiers: "file", memoire: "brain", skills: "puzzle", journaux: "terminal" };
 const fold = (s) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
 // surligne les mots trouvés sans tenir compte des accents, sur du texte échappé morceau par morceau

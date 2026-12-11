@@ -147,7 +147,16 @@ AGENT_TOOLS += [
     {"name": "desktop_scroll", "description": "Fait défiler la fenêtre prêtée au point (x, y).",
      "inputSchema": {"type": "object", "properties": {**_W, **_XY, "direction": {"type": "string", "enum": ["down", "up"]}}, "required": ["x", "y"]}},
 ]
-ACTIONS = {**{"desktop_" + x: "desktop" for x in ("look", "click", "type", "key", "scroll")}, "skill_read": "skill", "skill_self": "skill", "skill_create": "skill", "skill_update": "skill", "agent_instructions": "instructions",
+AGENT_TOOLS += [
+    {"name": "artifact_publish", "description": "Publie un artefact : une page (HTML, Markdown ou SVG) que Monsieur ouvre sur son téléphone et ses PC, dans l'écran Artefacts. "
+     "Pour un document, un plan, un rapport, une maquette, un petit outil ou un jeu qu'il doit VOIR. Donne « path » (fichier écrit dans le dossier du projet) "
+     "ou « content ». « files » : les images, sons ou feuilles de style que la page appelle par un chemin relatif. Page autonome (aucun appel réseau). "
+     "Redonne « id » pour mettre à jour le même artefact.",
+     "inputSchema": {"type": "object", "properties": {"title": {"type": "string"}, "path": {"type": "string"}, "content": {"type": "string"},
+                     "kind": {"type": "string", "enum": ["html", "md", "svg"]}, "files": {"type": "array", "items": {"type": "string"}},
+                     "description": {"type": "string"}, "id": {"type": "string"}}, "required": ["title"]}},
+]
+ACTIONS = {"artifact_publish": "artifact", **{"desktop_" + x: "desktop" for x in ("look", "click", "type", "key", "scroll")}, "skill_read": "skill", "skill_self": "skill", "skill_create": "skill", "skill_update": "skill", "agent_instructions": "instructions",
            "geo_search": "geo", "geo_route": "geo", "trajet": "geo", "web_page": "web",
            **{"browser_" + x: "browser" for x in ("open", "look", "click", "type", "scroll", "back", "close")},
            "agents_list": "list", "agent_ask": "ask", "agent_history": "history", "agent_create": "create",

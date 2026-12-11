@@ -1,6 +1,6 @@
 // Artefacts (2.20) : un bloc HTML, SVG ou Markdown d'une réponse s'ouvre en aperçu, et se garde comme une page avec ses versions.
 // L'aperçu est servi par le PC dans un bac à sable (/page/<id>) : il ne voit ni l'application ni le réseau.
-import { api } from "./api.js";
+import { api, cfg } from "./api.js";
 import { $, $$, el, esc, toast, haptic, sheet, confirmSheet, when } from "./ui.js";
 import { icon } from "./icons.js";
 
@@ -71,3 +71,55 @@ document.addEventListener("click", (e) => {
   const m = location.hash.match(/^#\/chat\/([\w-]+)/);
   haptic(6); openArtifact(b.dataset.art, code, m && m[1] !== "new" ? m[1] : null);
 });
+
+// ---------------------------------------------------------------- artefacts publiés (2.24)
+// Même principe que sur claude.ai : la page occupe l'écran. Son adresse est signée par le PC et sert aussi à ses images et ses sons.
+export const artefactURL = (a) => (cfg.base || "").replace(/\/$/, "") + a.url;
+export const SOURCE = { claude: "Claude", claudybot: "ClaudyBot", import: "Ajouté", page: "Aperçu gardé" };
+
+export function openArtefact(a, onChange) {
+  if (a.source === "page") return openSaved(a.id, onChange);
+  const last = document.activeElement;
+  const wrap = el(`<div class="av" role="dialog" aria-modal="true" aria-label="Artefact ${esc(a.title)}">
+    <header class="av-h"><button type="button" class="icon-btn" data-x="close" aria-label="Fermer">${icon("back")}</button>
+      <div class="av-t"><b></b><small></small></div>
+      ${a.claude_url ? `<a class="icon-btn" href="${esc(a.claude_url)}" target="_blank" rel="noopener" aria-label="Ouvrir sur claude.ai">${icon("globe")}</a>` : ""}
+      ${a.session ? `<a class="icon-btn" href="#/chat/${encodeURIComponent(a.session)}" data-x="conv" aria-label="Voir la conversation">${icon("chat")}</a>` : ""}
+      <button type="button" class="icon-btn" data-x="del" aria-label="Retirer de la liste">${icon("trash")}</button></header>
+    <div class="av-body"></div></div>`);
+  $(".av-t b", wrap).textContent = a.title;
+  $(".av-t small", wrap).textContent = [SOURCE[a.source], a.pc, a.versions > 1 ? `version ${a.versions}` : "", when(a.updated)].filter(Boolean).join(" · ");
+  const body = $(".av-body", wrap);
+  if (a.image) {
+    const img = el(`<img class="av-img" alt="">`); img.src = a.image; img.alt = a.title; body.append(img);
+  } else if (a.viewable) {
+    const f = el(`<iframe sandbox="allow-scripts allow-popups" referrerpolicy="no-referrer" allow="autoplay; fullscreen"></iframe>`);
+    f.title = a.title; f.src = artefactURL(a); body.append(f);
+  } else {
+    body.append(el(`<div class="av-none"><p>La page n'a pas pu être copiée sur ce PC : son fichier d'origine n'existe plus.</p>
+      ${a.claude_url ? `<a class="btn primary" href="${esc(a.claude_url)}" target="_blank" rel="noopener">${icon("globe")}Ouvrir sur claude.ai</a>` : ""}</div>`));
+  }
+  const close = () => { if (!wrap.isConnected) return; wrap.remove(); $("#app").removeAttribute("inert"); removeEventListener("hashchange", close); removeEventListener("keydown", esc_); last && last.focus && last.focus(); };
+  const esc_ = (e) => { if (e.key === "Escape") close(); };
+  $("[data-x=close]", wrap).onclick = () => { haptic(6); close(); };
+  $("[data-x=del]", wrap).onclick = async () => {
+    haptic(8);
+    try {
+      await api.hub.artifactAct(a.id, "delete", a.pc); close(); onChange && onChange();
+      toast("Retiré de la liste.", { ms: 8000, action: "Annuler", onAction: async () => { await api.hub.artifactAct(a.id, "undelete", a.pc); onChange && onChange(); } });
+    } catch (e) { toast(e.message, { kind: "err" }); }
+  };
+  addEventListener("hashchange", close); addEventListener("keydown", esc_);
+  document.body.append(wrap); $("#app").setAttribute("inert", "");
+  $("[data-x=close]", wrap).focus();
+}
+
+/** Carte d'une conversation : on retrouve l'artefact par son identifiant, sinon par la conversation et le titre. */
+export async function openArtefactBy({ id, session, title }) {
+  try {
+    const all = (await api.hub.artifacts()).artifacts;
+    const a = all.find((x) => x.id === id) || all.find((x) => x.session === session && x.title === title) || all.find((x) => x.session === session);
+    if (!a) return toast("Artefact pas encore enregistré : réessayez dans un instant.");
+    openArtefact(a);
+  } catch (e) { toast(e.message, { kind: "err" }); }
+}

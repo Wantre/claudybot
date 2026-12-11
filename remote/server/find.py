@@ -8,7 +8,7 @@ from remote.server import engine, extensions, logs, office, sessions
 SKIP = {".git", ".hg", "node_modules", "__pycache__", ".venv", "venv", "dist", "build", "out", "target", "appdata", ".gradle", ".next", "tools"}
 TEXT = {".md", ".txt", ".py", ".js", ".mjs", ".ts", ".tsx", ".jsx", ".json", ".yaml", ".yml", ".toml", ".ini", ".cfg", ".conf", ".html", ".css", ".ps1",
         ".sh", ".bat", ".java", ".kt", ".c", ".h", ".cpp", ".cs", ".go", ".rs", ".rb", ".php", ".sql", ".lua", ".csv", ".tsv", ".xml", ".log"}
-KINDS = ("conversations", "fichiers", "memoire", "skills", "journaux")
+KINDS = ("conversations", "sens", "fichiers", "memoire", "skills", "journaux")
 PER_KIND = 25
 
 
@@ -50,6 +50,13 @@ def conversations(q, words):
             folder = re.split(r"[\\/]", (s.get("cwd") or "").rstrip("\\/"))[-1]
             out.append({"title": s["title"], "sub": folder, "snippet": "", "ts": s.get("updated"), "href": "#/chat/" + s["id"]})
     return out, False
+
+
+def meaning(q, words):
+    """Recherche par le sens (2.24), si un modèle local est là."""
+    from remote.server import semantic
+    r = semantic.search(q, 12)
+    return r["hits"], r["partial"]
 
 
 def _roots(roots):
@@ -158,7 +165,11 @@ def search(q, roots, kinds=None):
     if not words:
         return {"groups": [], "words": [], "ms": 0}
     todo = [k for k in KINDS if not kinds or k in kinds]
-    run = {"conversations": lambda: conversations(q, words), "fichiers": lambda: files(q, words, roots), "memoire": lambda: memory(q, words, roots),
+    if "sens" in todo:
+        from remote.server import semantic
+        if not semantic.model():
+            todo.remove("sens")   # pas de modèle sur ce PC : le groupe n'apparaît pas
+    run = {"conversations": lambda: conversations(q, words), "sens": lambda: meaning(q, words), "fichiers": lambda: files(q, words, roots), "memoire": lambda: memory(q, words, roots),
            "skills": lambda: skills(q, words), "journaux": lambda: journal(q, words)}
     groups = []
     for k in todo:

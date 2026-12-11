@@ -25,15 +25,15 @@ export const EFFORTS = [["low", "Bas"], ["medium", "Moyen"], ["high", "Haut"], [
 export const effortName = (e) => (EFFORTS.find((x) => x[0] === e) || [0, ""])[1];
 export const previewTag = (on) => (on ? `<span class="tag preview" title="Pas encore d'endpoint serveur : données d'aperçu">Aperçu</span>` : "");
 export const sectionHead = (title, extra = "") => `<div class="sec-head"><h2 class="sec-title">${title}</h2>${extra}</div>`;
-export function convoRow(s, { swipe = false, pinned = false } = {}) {
+export function convoRow(s, { swipe = false, pinned = false, unread = false, section = "" } = {}) {
   const proj = (s.cwd || "").split(/[\\/]/).filter(Boolean).pop() || s.project;
   const pcs = s.pcs || [];
   const pcTag = pcs.length ? `<span class="tag pc-tag">${icon("pc")}${esc(pcs.join(" + "))}</span>` : "";
-  const inner = `<a class="convo" href="#/chat/${encodeURIComponent(s.id)}" ${s.pcs && s.pc ? `data-pc="${esc(s.pc)}"` : ""}>
+  const inner = `<a class="convo${unread ? " unread" : ""}" href="#/chat/${encodeURIComponent(s.id)}" ${s.pcs && s.pc ? `data-pc="${esc(s.pc)}"` : ""}>
       ${glyph(s.project, 40)}
-      <span class="convo-main"><span class="convo-top"><span class="convo-title">${esc(s.title)}</span><time datetime="${esc(s.updated)}">${when(s.updated)}</time></span>
+      <span class="convo-main"><span class="convo-top"><span class="convo-title">${unread ? `<i class="u-dot" role="img" aria-label="Non lue"></i>` : ""}${esc(s.title)}</span><time datetime="${esc(s.updated)}">${when(s.updated)}</time></span>
       <span class="convo-last">${esc(s.last?.text || "")}</span>
-      <span class="convo-meta"><span class="mono">${esc(proj)}</span><span aria-hidden="true">·</span><span>${s.messages} messages</span>${pcTag}${s.ephemeral ? `<span class="tag eph-tag">${icon("clock")}Éphémère · ${Math.max(1, Math.round((s.ephemeral.expires * 1000 - Date.now()) / 60000))} min</span>` : ""}${s.read_only ? `<span class="tag lock">${icon("lock")}Lecture seule</span>` : ""}${pinned ? `<span class="tag">${icon("pin")}Épinglée</span>` : ""}</span></span></a>`;
+      <span class="convo-meta"><span class="mono">${esc(proj)}</span><span aria-hidden="true">·</span><span>${s.messages} messages</span>${pcTag}${s.ephemeral ? `<span class="tag eph-tag">${icon("clock")}Éphémère · ${Math.max(1, Math.round((s.ephemeral.expires * 1000 - Date.now()) / 60000))} min</span>` : ""}${s.read_only ? `<span class="tag lock">${icon("lock")}Lecture seule</span>` : ""}${pinned ? `<span class="tag">${icon("pin")}Épinglée</span>` : ""}${section ? `<span class="tag">${icon("layers")}${esc(section)}</span>` : ""}</span></span></a>`;
   if (!swipe) return `<li class="convo-li">${inner}</li>`;
   return `<li class="convo-li swipe" data-id="${esc(s.id)}"><div class="swipe-acts">
       <button type="button" class="sa pin" data-act="pin" aria-label="${pinned ? "Désépingler" : "Épingler"}">${icon("pin")}<span>${pinned ? "Retirer" : "Épingler"}</span></button>

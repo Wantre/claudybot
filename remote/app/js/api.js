@@ -72,6 +72,19 @@ function revalidate(key, method, path, o, hit) {
 export { Cache };
 /** URL d'un fichier brut (image, PDF, document…) : confinée côté serveur aux projets / racines autorisées. */
 export const rawURL = (q) => buildURL("/api/raw", q);
+export const projectNew = (b) => req("POST", "/api/projects/new", { body: b });   // créer ou ouvrir un dossier (2.24)
+// données d'exemple de la démonstration (?demo)
+const ago = (min) => new Date(Date.now() - min * 60000).toISOString();
+function demoArtifacts() {
+  const x = (id, title, source, img, min, extra = {}) => ({ id, title, source, image: img, url: img, viewable: true, versions: 1, updated: ago(min), pc: "MonPC", project: "demo", ...extra });
+  return { pcs: ["MonPC"], gallery: "https://claude.ai/code/artifacts", artifacts: [x("a1", "Plan du jardin", "claudybot", "/demo/plan.svg", 12, { versions: 3 }),
+    x("a2", "Musiques du jeu", "claude", "/demo/musiques.svg", 200), x("a3", "Suivi des essais", "import", "/demo/tableau.svg", 3100)] };
+}
+function demoCloud() {
+  return { sessions: [{ id: "session_01DemoDemoDemoDemo", title: "Ajouter des tests à la connexion", project: "site", source: "créée", updated: ago(35), url: "https://claude.ai/code" }],
+    mirrored: [{ id: "cse_01Demo", title: "Corriger le bouton d'arrêt", project: "claudybot", pc: "MonPC", updated: ago(90), url: "https://claude.ai/code" }] };
+}
+export const exportURL = (id, pc) => buildURL("/api/conv/export", { id, dl: 1 }, pc);   // conversation en Markdown (2.24)
 export const browserShotURL = (key) => buildURL(`/api/browser/${encodeURIComponent(key)}/shot`, { t: Date.now() });   // vue en direct (2.17)
 export const desktopShotURL = (w) => buildURL("/api/desktop/frame", { w, t: Date.now() });   // fenêtre prêtée en direct (2.23)
 export const sessImgURL = (sid, ref) => buildURL(`/api/session/${encodeURIComponent(sid)}/image`, { ref });   // image collée dans une conversation (2.15)
@@ -287,6 +300,23 @@ export const api = {
     guestCreate: live((session, hours) => req("POST", "/api/guest", { body: { session, hours } })),
     guestRevoke: live((id) => req("POST", `/api/guest/${id}/revoke`, { body: {} })),
   }))((fn) => (...a) => (api.mode === "live" ? fn(...a) : Promise.reject(new Error("Pas disponible en démo.")))),
+  // 2.24 : artefacts et cloud (tous les PC), conversations. Épingles, archives, sections et styles sont gardés par le PC qui sert l'app.
+  hub: ((live, orDemo) => ({
+    artifacts: orDemo(({ artifacts: demoArtifacts, cloud: demoCloud, flags: () => ({ flags: {}, sections: [] }) }).artifacts, (session) => req("GET", "/api/artifacts", { q: { all: 1, session }, pc: null, fresh: true, timeout: 30000 })),
+    artifactAdd: live((b) => req("POST", "/api/artifacts", { body: b, pc: null, timeout: 90000 })),
+    artifactAct: live((id, act, pc) => req("POST", `/api/artifacts/${id}/${act}`, { body: {}, pc: pc || null })),
+    cloud: orDemo(({ artifacts: demoArtifacts, cloud: demoCloud, flags: () => ({ flags: {}, sections: [] }) }).cloud, () => req("GET", "/api/cloud", { q: { all: 1 }, pc: null, fresh: true, timeout: 30000 })),
+    cloudAct: live((act, body, pc) => req("POST", `/api/cloud/${act}`, { body, pc: pc || null, timeout: 100000 })),
+    flags: orDemo(({ artifacts: demoArtifacts, cloud: demoCloud, flags: () => ({ flags: {}, sections: [] }) }).flags, () => req("GET", "/api/conv", { pc: null, fresh: true })),
+    setFlags: live((ids, f) => req("POST", "/api/conv", { body: { ids, ...f }, pc: null })),
+    trashed: live((pc) => req("GET", "/api/conv/trash", { pc, fresh: true })),
+    trash: live((id, pc) => req("POST", "/api/conv/trash", { body: { id }, pc })),
+    restore: live((id, pc) => req("POST", "/api/conv/restore", { body: { id }, pc })),
+    exportConv: live((id, pc) => req("GET", "/api/conv/export", { q: { id }, pc, fresh: true, timeout: 60000 })),
+    awake: live((pc) => req("GET", "/api/awake", { pc, fresh: true })),
+    awakeSet: live((minutes, pc) => req("POST", "/api/awake", { body: { minutes }, pc })),
+  }))((fn) => (...a) => (api.mode === "live" ? fn(...a) : Promise.reject(new Error("Pas disponible en démo."))),
+    (show, fn) => (...a) => (api.mode === "live" ? fn(...a) : Promise.resolve(show()))),
   // voix sur le PC (2.19) : modèles, écoute, parole
   voice: {
     state: (check) => (api.mode === "live" ? req("GET", "/api/voice", { q: { check: check ? 1 : undefined }, timeout: 90000 }) : Promise.reject(new Error("Les voix du PC ne sont pas disponibles en démo."))),

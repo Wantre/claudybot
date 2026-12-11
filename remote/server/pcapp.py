@@ -11,6 +11,11 @@ NOWIN = 0x08000000
 def _launcher():
     return pathlib.Path(__file__).resolve().parents[1] / "pcapp" / "launch.pyw"
 
+def _exe():
+    """L'application Windows installée par ClaudyBot-Setup.exe (2.24), quand elle est là."""
+    p = pathlib.Path(__file__).resolve().parents[2] / "app" / "ClaudyBot.exe"
+    return p if p.is_file() else None
+
 def _icon():
     return pathlib.Path(__file__).resolve().parents[1] / "pcapp" / "claudybot.ico"
 
@@ -51,7 +56,10 @@ def install(where=("menu", "bureau")):
     f = _folders(); made = []
     for k in where:
         lnk = f[k] / NAME
-        _shortcut(lnk, _pythonw(), f'"{_launcher()}"', _icon(), common.root(), "ClaudyBot : l'app dans sa fenêtre")
+        if _exe():
+            _shortcut(lnk, str(_exe()), "", _exe(), common.root(), "ClaudyBot")
+        else:
+            _shortcut(lnk, _pythonw(), f'"{_launcher()}"', _icon(), common.root(), "ClaudyBot : l'app dans sa fenêtre")
         made.append(str(lnk))
     common.save_json(common.state("pcapp.json"), {"ts": common.iso(), "shortcuts": made})
     common.append_jsonl(common.state("changes.jsonl"), {"ts": common.iso(), "action": "pcapp-install", "target": made, "by": "remote.pcapp",
@@ -91,7 +99,8 @@ def handle_post(p, b, login, J):
             auth.audit("pcapp-uninstall", login=login); return J(uninstall()) or True
         if p == "/api/pcapp/open":   # ouvrir la fenêtre sur ce PC (depuis le téléphone, par exemple)
             auth.audit("pcapp-open", login=login)
-            subprocess.Popen([_pythonw(), str(_launcher())], cwd=str(common.root()), creationflags=NOWIN | 0x00000008)
+            cmd = [str(_exe())] if _exe() else [_pythonw(), str(_launcher())]
+            subprocess.Popen(cmd, cwd=str(common.root()), creationflags=NOWIN | 0x00000008)
             return J({"ok": True}) or True
     except (ValueError, OSError, subprocess.SubprocessError) as e:
         return J({"error": str(e)[:200]}, 400) or True

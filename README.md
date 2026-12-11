@@ -1,177 +1,187 @@
-<p align="center"><a href="https://wantre.github.io/claudybot/"><img src="docs/og.png" alt="ClaudyBot : Claude Code sur vos PC, dans votre poche" width="100%"></a></p>
+<p align="center"><a href="https://wantre.github.io/claudybot/en/"><img src="docs/og.png" alt="ClaudyBot: Claude Code on your PCs, in your pocket" width="100%"></a></p>
 
 <h1 align="center">ClaudyBot</h1>
 
-<p align="center">Claude Code travaille sur vos PC. Vous décidez depuis votre téléphone.<br>
-  <a href="https://wantre.github.io/claudybot/"><b>Voir le site</b></a> · <a href="https://github.com/Wantre/claudybot/releases/latest/download/ClaudyBot.apk"><b>Télécharger l’APK</b></a> · <a href="docs/REMOTE.md">Guide</a> · <a href="SECURITY.md">Sécurité</a> · <a href="CHANGELOG.md">Nouveautés</a> · <a href="README.en.md">English</a>
+<p align="center">Claude Code works on your PCs. You decide from your phone.<br>
+  <a href="https://wantre.github.io/claudybot/en/"><b>See the site</b></a> · <a href="https://github.com/Wantre/claudybot/releases/latest/download/ClaudyBot-Setup.exe"><b>Download for Windows</b></a> · <a href="https://github.com/Wantre/claudybot/releases/latest/download/ClaudyBot.apk"><b>Download the APK</b></a> · <a href="docs/REMOTE.md">Guide (French)</a> · <a href="SECURITY.md">Security</a> · <a href="CHANGELOG.md">Changelog (French)</a> · <a href="README.fr.md">Français</a>
 </p>
 
 <p align="center">
   <a href="https://github.com/Wantre/claudybot/releases/latest"><img alt="Version" src="https://img.shields.io/github/v/release/Wantre/claudybot?style=flat-square&labelColor=150d09&label=version&color=ee8a4e"></a>
   <img alt="Windows" src="https://img.shields.io/badge/Windows-10%C2%B7%2011-bda391?style=flat-square&labelColor=150d09">
   <img alt="Android" src="https://img.shields.io/badge/Android-8%2B-bda391?style=flat-square&labelColor=150d09">
-  <img alt="Tailscale" src="https://img.shields.io/badge/r%C3%A9seau-Tailscale%20seul-f6eadf?style=flat-square&labelColor=150d09">
-  <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/licence-MIT-ee8a4e?style=flat-square&labelColor=150d09"></a>
+  <img alt="Tailscale" src="https://img.shields.io/badge/network-Tailscale%20only-f6eadf?style=flat-square&labelColor=150d09">
+  <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-ee8a4e?style=flat-square&labelColor=150d09"></a>
 </p>
 
 ---
 
-**ClaudyBot** est un serveur léger et une application (téléphone et ordinateur) pour reprendre, depuis n’importe où, vos conversations [Claude Code](https://docs.claude.com/en/docs/claude-code) qui tournent sur **vos propres PC**. Les projets et les clés restent sur vos machines : le téléphone parle à vos PC par votre réseau privé [Tailscale](https://tailscale.com), jamais par Internet ouvert.
+**ClaudyBot** is a small server plus an app (phone and desktop) that lets you pick up, from anywhere, the [Claude Code](https://docs.claude.com/en/docs/claude-code) conversations running on **your own PCs**. Projects and keys stay on your machines: the phone talks to your PCs over your private [Tailscale](https://tailscale.com) network, never over the open Internet.
 
-> Projet indépendant, non affilié à Anthropic. « Claude » et « Claude Code » sont des marques d’Anthropic. ClaudyBot pilote l’outil officiel `claude` déjà installé et connecté sur votre PC ; il ne contourne aucune limite. L’interface est en français. Les captures montrent des données d’exemple.
+> Independent project, not affiliated with Anthropic. "Claude" and "Claude Code" are Anthropic trademarks. ClaudyBot drives the official `claude` tool already installed and signed in on your PC; it bypasses no limit. The app’s interface is in French. Screenshots show sample data.
 
-## Nouveau dans la 2.23
+## New in 2.24
 
-Claude peut agir dans un programme de votre PC : vous lui prêtez une fenêtre, et seulement elle.
+A Windows app to open, your artifacts in one place, and Claude’s cloud next to your PCs.
 
-<table><tr><td width="260" valign="top"><img src="docs/media/tel-bureau.webp" alt="Écran Bureau : choisir la fenêtre à prêter, la durée et les autorisations." width="240"></td><td valign="top">
+<table><tr><td width="260" valign="top"><img src="docs/media/tel-artefacts.webp" alt="Gallery of the artifacts published by Claude and ClaudyBot." width="240"></td><td valign="top">
 <ul>
-<li><b>Vous prêtez, il regarde</b> : Une à trois fenêtres, de 5 à 60 minutes, avec votre PIN. Le reste de l’écran n’est jamais capturé.</li>
-<li><b>Chaque geste demandé</b> : Clic, saisie ou touche : la carte arrive sur le téléphone. Vous pouvez aussi le laisser faire dans ces fenêtres.</li>
-<li><b>Vue en direct</b> : La fenêtre prêtée en image sur votre téléphone, le journal des gestes et un bouton Arrêter.</li>
-<li><b>Tout arrêter</b> : Un bouton sur le téléphone ; sur le PC, Ctrl+Alt+F12 ou le bandeau rouge. Bouger la souris met en pause.</li>
-<li><b>Jamais prêtés</b> : Navigateurs, terminaux, éditeurs de code, mots de passe, jeux, prise en main à distance, Claude et ClaudyBot.</li>
-<li><b>Windows</b> : Fonctionne sur les PC Windows. « Tout autoriser » ne s’y applique pas.</li>
+<li><b>Windows app</b>: A single file: it checks Python, Claude Code and Tailscale, installs without administrator rights, then is the app.</li>
+<li><b>Artifacts</b>: Pages Claude published from your PCs, ClaudyBot’s and your own files, in one gallery. Sandboxed away from the app.</li>
+<li><b>Claude cloud</b>: Start a task at Anthropic, write to it, open it on claude.ai.</li>
+<li><b>Conversation menu</b>: Fork, share, sections, mark unread, reply style, trash with undo.</li>
+<li><b>New project</b>: Create a folder or open an existing one, straight from the app.</li>
+<li><b>Tidier settings</b>: Tiles instead of a long list.</li>
 </ul>
 </td></tr></table>
 
-## Un seul écran pour tous vos PC
+## One screen for all your PCs
 
-La même interface sur téléphone et sur ordinateur : le tour en cours, la reprise des conversations, vos agents et votre forfait.
+The same interface on phone and desktop: the running turn, your conversations, your agents and your plan.
 
-<p align="center"><img src="docs/media/pc-accueil.webp" alt="Tableau d’accueil sur ordinateur." width="100%"></p>
+<p align="center"><img src="docs/media/pc-accueil.webp" alt="Home screen on desktop." width="100%"></p>
 
-## Ce que vous faites avec
+## What you do with it
 
 <table>
-<tr><td width="240" valign="top"><img src="docs/media/tel-conversation.webp" alt="Reprendre une conversation" width="220"></td><td valign="top">
-<h3>Reprendre une conversation</h3><p>Les mêmes conversations que dans Claude Code, avec les réponses en direct.</p><ul><li>Réflexion, commandes et fichiers repliés sur une ligne.</li><li>Diff par tour : accepter, annuler, commenter une ligne.</li><li>Dupliquer, reprendre, mode plan, bouton Stop.</li><li>Cartes, tableaux, aperçus HTML et SVG, fichiers à télécharger.</li></ul></td></tr>
-<tr><td width="240" valign="top"><img src="docs/media/tel-permission.webp" alt="Autoriser, ou refuser" width="220"></td><td valign="top">
-<h3>Autoriser, ou refuser</h3><p>Chaque action sensible demande votre accord, avec la commande exacte.</p><ul><li>Autoriser, refuser, « Toujours » pour une règle précise, ou « Tout autoriser » hors liste rouge.</li><li>Boutons dans la notification Android (Android 12 et plus).</li><li>Une politique par agent : toujours demander, lecture seule, autonome.</li><li>Déverrouillage de l’application par empreinte.</li></ul></td></tr>
-<tr><td width="240" valign="top"><img src="docs/media/tel-limites.webp" alt="Suivre vos limites" width="220"></td><td valign="top">
-<h3>Suivre vos limites</h3><p>Session de 5 heures, semaine et Opus, comme la commande /usage.</p><ul><li>Version exacte du modèle, ou mode Auto qui descend d’un cran quand le quota baisse.</li><li>Dépenses par projet, par agent et par routine.</li><li>« Reprendre seul » quand la limite se réinitialise.</li></ul></td></tr>
-<tr><td width="240" valign="top"><img src="docs/media/tel-comptes.webp" alt="Plusieurs comptes Claude" width="220"></td><td valign="top">
-<h3>Plusieurs comptes Claude</h3><p>Un fil continue avec son contexte quand un compte atteint sa limite.</p><ul><li>Ordre de priorité, bascule automatique avec notification.</li><li>Connexion par lien, jeton ou clé, gardés dans le coffre de Windows.</li></ul></td></tr>
-<tr><td width="240" valign="top"><img src="docs/media/tel-agents.webp" alt="Des agents à vous" width="220"></td><td valign="top">
-<h3>Des agents à vous</h3><p>Chacun avec sa consigne, son avatar, son modèle, ses outils et sa mémoire.</p><ul><li>Studio d’agents, évaluations et retour à la version précédente.</li><li>Groupes de 2 à 6 agents et mentions @.</li><li>Navigateur dédié par agent, avec vue en direct : les mots de passe et les paiements restent pour vous.</li></ul></td></tr>
-<tr><td width="240" valign="top"><img src="docs/media/tel-routines.webp" alt="Faire travailler le PC sans vous" width="220"></td><td valign="top">
-<h3>Faire travailler le PC sans vous</h3><p>Des routines à l’heure ou sur événement.</p><ul><li>Horaire, fichier modifié, webhook, fin d’un tour, PC en ligne, e-mail reçu.</li><li>Essai à blanc en lecture seule, historique, retour arrière.</li><li>Tâches en tableau, à confier à Claude.</li></ul></td></tr>
-<tr><td width="240" valign="top"><img src="docs/media/tel-memoire.webp" alt="Une mémoire que vous tenez" width="220"></td><td valign="top">
-<h3>Une mémoire que vous tenez</h3><p>Ce que Claude relit à chaque session, visible et modifiable.</p><ul><li>Profil, règles, préférences, projets.</li><li>Liste ou carte, recherche dans tout : conversations, fichiers, journaux.</li></ul></td></tr>
-<tr><td width="240" valign="top"><img src="docs/media/tel-appareils.webp" alt="Contrôler vos machines" width="220"></td><td valign="top">
-<h3>Contrôler vos machines</h3><p>Les PC ClaudyBot de votre réseau sont trouvés tout seuls.</p><ul><li>Vrai terminal sur chaque PC, fichiers, état git, tests et pull requests.</li><li>Depuis un PC, Claude peut agir sur l’autre.</li><li>Agents et mémoire synchronisés, sauvegardes chiffrées croisées.</li></ul></td></tr>
+<tr><td width="240" valign="top"><img src="docs/media/tel-conversation.webp" alt="Pick up a conversation" width="220"></td><td valign="top">
+<h3>Pick up a conversation</h3><p>The same conversations as in Claude Code, streamed live.</p><ul><li>Thinking, commands and files folded into one line.</li><li>Per-turn diff: accept, undo, comment a line.</li><li>Fork, resume, plan mode, Stop button.</li><li>Maps, tables, HTML and SVG previews, downloadable files.</li></ul></td></tr>
+<tr><td width="240" valign="top"><img src="docs/media/tel-permission.webp" alt="Allow, or deny" width="220"></td><td valign="top">
+<h3>Allow, or deny</h3><p>Each sensitive action asks you first, showing the exact command.</p><ul><li>Allow, deny, “Always” for one precise rule, or allow everything outside the red list.</li><li>Buttons in the Android notification (Android 12 and up).</li><li>One policy per agent: always ask, read-only, autonomous.</li><li>Fingerprint unlock.</li></ul></td></tr>
+<tr><td width="240" valign="top"><img src="docs/media/tel-limites.webp" alt="Watch your limits" width="220"></td><td valign="top">
+<h3>Watch your limits</h3><p>5-hour session, week and Opus, like the /usage command.</p><ul><li>Exact model version, or Auto, which steps down when the quota runs low.</li><li>Spending by project, agent and routine.</li><li>“Resume on its own” when the limit resets.</li></ul></td></tr>
+<tr><td width="240" valign="top"><img src="docs/media/tel-comptes.webp" alt="Several Claude accounts" width="220"></td><td valign="top">
+<h3>Several Claude accounts</h3><p>A thread carries on with its context when one account hits its limit.</p><ul><li>Priority order, automatic switch with a notification.</li><li>Sign in by link, token or key, kept in the Windows credential store.</li></ul></td></tr>
+<tr><td width="240" valign="top"><img src="docs/media/tel-agents.webp" alt="Your own agents" width="220"></td><td valign="top">
+<h3>Your own agents</h3><p>Each with its instructions, avatar, model, tools and memory.</p><ul><li>Agent studio, evaluations and rollback.</li><li>Groups of 2 to 6 agents and @ mentions.</li><li>A dedicated browser per agent, with live view: passwords and payments stay yours.</li></ul></td></tr>
+<tr><td width="240" valign="top"><img src="docs/media/tel-routines.webp" alt="Let the PC work without you" width="220"></td><td valign="top">
+<h3>Let the PC work without you</h3><p>Routines on a schedule or on an event.</p><ul><li>Time, file change, webhook, end of a turn, PC online, incoming e-mail.</li><li>Read-only dry run, history, rollback.</li><li>A task board you can hand to Claude.</li></ul></td></tr>
+<tr><td width="240" valign="top"><img src="docs/media/tel-memoire.webp" alt="A memory you control" width="220"></td><td valign="top">
+<h3>A memory you control</h3><p>What Claude reads again each session, visible and editable.</p><ul><li>Profile, rules, preferences, projects.</li><li>List or map, and a search across conversations, files and logs.</li></ul></td></tr>
+<tr><td width="240" valign="top"><img src="docs/media/tel-appareils.webp" alt="Run your machines" width="220"></td><td valign="top">
+<h3>Run your machines</h3><p>ClaudyBot PCs on your network are found on their own.</p><ul><li>A real terminal on each PC, files, git status, tests and pull requests.</li><li>From one PC, Claude can act on another.</li><li>Agents and memory synced, encrypted cross-backups.</li></ul></td></tr>
 </table>
 
-## Et aussi
+## Also
 
 | | |
 | --- | --- |
-| **Voix** | Dictée dans le champ de message · Appel mains libres pendant que Claude travaille · Modèles libres sur le PC, ou voix en ligne au choix · Une voix par agent |
-| **Extensions** | Plugins des marketplaces, analysés avant installation · Connecteurs MCP et connecteurs du compte Claude · Skills : installer par lien, activer, modifier · Duel : deux modèles côte à côte |
-| **Au quotidien** | Palette Ctrl K et six profils · « Pendant ton absence » au retour · Brouillons gardés, envoi hors ligne · Conversations éphémères |
-| **Fichiers** | Lecture : texte, image, PDF, Word, Excel, PowerPoint · Passages touchés puis cités à Claude · Pages gardées et versionnées sur votre réseau |
-| **Entretien** | Mises à jour signées depuis GitHub, avec retour arrière · Santé de chaque PC, trace de chaque tour, journal d’audit · Veille des nouveautés de Claude Code |
-| **Secrets** | Formulaires que l’IA ne voit jamais · Coffre de Windows · Secrets masqués dans les journaux et chez l’invité |
+| **Voice** | Dictation in the message field · Hands-free call while Claude works · Open models on the PC, or online voices · One voice per agent |
+| **Extensions** | Marketplace plugins, scanned before install · MCP connectors and your Claude account connectors · Skills: install from a link, enable, edit · Duel: two models side by side |
+| **Everyday** | Ctrl K palette and six profiles · “While you were away” · Drafts kept, offline send queue · Ephemeral conversations |
+| **Files** | Viewer: text, image, PDF, Word, Excel, PowerPoint · Tap passages to quote them to Claude · Versioned artifacts on your network · Search by meaning with Ollama, optional |
+| **Upkeep** | Signed updates from GitHub, with rollback · Health of each PC, trace of each turn, audit log · Watches Claude Code release notes |
+| **Secrets** | Forms the AI never sees · Windows credential store · Secrets masked in logs and for guests |
 
-## Comment ça marche
+## How it works
 
-Le serveur tourne sur votre PC et pilote l’outil claude déjà installé et connecté. Aucune clé API n’est nécessaire.
+The server runs on your PC and drives the claude tool you already installed and signed in. No API key needed.
 
 ```
- Votre téléphone ──Tailscale──▶ PC 1 : ClaudyBot ──▶ claude (Claude Code)
+ Your phone ──Tailscale──▶ PC 1 : ClaudyBot ──▶ claude (Claude Code)
                   └──Tailscale──▶ PC 2 : ClaudyBot ──▶ claude (Claude Code)
 ```
 
-## Installer
+## Install
 
-Il vous faut Python 3.10 ou plus, Claude Code connecté, et Tailscale sur le PC et sur le téléphone, avec le même compte.
+On the PC: Python 3.10 or later and Claude Code signed in. For the phone: Tailscale on both the PC and the phone, on the same account.
 
-### 1. Sur chaque PC, sous Windows
+### 1. On each PC, on Windows
 
-PowerShell, sans droits d’administrateur et sans redémarrage. -Serve publie le serveur dans votre seul réseau Tailscale. Retour arrière : install.ps1 -Uninstall.
+Download ClaudyBot-Setup.exe and open it: it checks what is needed and installs without administrator rights. The program is not signed yet: Windows may ask for “More info”, then “Run anyway”.
+
+[**Download for Windows**](https://github.com/Wantre/claudybot/releases/latest/download/ClaudyBot-Setup.exe)
+
+### 2. Or from the command line
+
+PowerShell, no reboot. -Serve publishes the server inside your Tailscale network only. Undo with install.ps1 -Uninstall.
 
 ```powershell
 git clone https://github.com/Wantre/claudybot.git
 cd claudybot
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install.ps1 -Name MonPC -Serve
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install.ps1 -Name MyPC -Serve
 ```
 
-### 2. Ou sous Linux et macOS
+### 3. Or on Linux and macOS
 
-Installation minimale : le terminal, le coffre et les sauvegardes chiffrées sont propres à Windows.
+A minimal install: the terminal, credential store and encrypted backups are Windows features.
 
 ```bash
 git clone https://github.com/Wantre/claudybot.git && cd claudybot
-./scripts/install.sh --name MonPC
+./scripts/install.sh --name MyPC
 ```
 
-### 3. Sur le téléphone
+### 4. On the phone
 
-Installez ClaudyBot.apk (empreinte SHA-256 publiée avec chaque version), ou ouvrez l’adresse du PC dans Chrome et ajoutez-la à l’écran d’accueil. Activez Tailscale, puis créez votre PIN.
+Install ClaudyBot.apk (its SHA-256 is published with each release), or open the PC’s address in Chrome and add it to the home screen. Turn Tailscale on, then enter your PIN.
 
-[**Télécharger l’APK**](https://github.com/Wantre/claudybot/releases/latest/download/ClaudyBot.apk)
+[**Download the APK**](https://github.com/Wantre/claudybot/releases/latest/download/ClaudyBot.apk)
 
-## Configurer
+## Configure
 
-`config/claudybot.local.json` (ignoré par git) surcharge `config/claudybot.config.json`. L’installeur y inscrit votre identité Tailscale (`remote.allowed_logins`) ; sans elle, tout est refusé.
+`config/claudybot.local.json` (ignored by git) overrides `config/claudybot.config.json`. The installer writes your Tailscale identity there (`remote.allowed_logins`); without it, ClaudyBot only answers the PC itself, with the PIN.
 
-Plusieurs PC : ajoutez `-Peers "AutrePC=http://100.x.y.z:8791"` (ou `--peer`), et `-TrustNodes autre-pc` pour que chaque PC reconnaisse l’autre par son nœud Tailscale.
+Several PCs: add `-Peers "OtherPC=http://100.x.y.z:8791"` (or `--peer`), and `-TrustNodes other-pc` so each PC recognises the other by its Tailscale node.
 
-Pour essayer l’interface sans aucun PC, ajoutez `?demo` à l’adresse.
+To try the interface with no PC at all, add `?demo` to the address.
 
-## Mises à jour
+## Updates
 
-Réglages › Mises à jour : ClaudyBot lit les versions publiées ici (canal stable ou bêta), vérifie leur signature, installe sur demande et garde de quoi revenir en arrière. Si une version ne démarre pas, l’ancienne est remise toute seule. Une version non signée par la clé de `remote/server/release_key.py` est ignorée : si vous publiez votre propre dépôt, mettez-y votre clé et `remote.update.repo` dans votre configuration.
+Settings › Updates: ClaudyBot reads the releases published here (stable or beta), checks their signature, installs on request and keeps what it needs to roll back. If a release does not start, the previous one is restored. A release not signed with the key in `remote/server/release_key.py` is ignored: if you publish your own repository, put your key there and set `remote.update.repo` in your configuration.
 
-## Sécurité
+## Security
 
-ClaudyBot exécute des commandes sur vos machines : il est construit pour rester fermé.
+ClaudyBot runs commands on your machines, so it is built to stay closed.
 
-- **Aucun port ouvert sur Internet.** Le serveur écoute 127.0.0.1 et l’adresse Tailscale, jamais 0.0.0.0.
-- **Identité et PIN.** Votre compte Tailscale, puis un PIN que vous créez : 5 essais, 15 minutes de blocage.
-- **Pas de contournement.** Jamais --dangerously-skip-permissions. Par défaut tout est demandé ; sans réponse, c’est refusé.
-- **Liste rouge.** Même si vous choisissez « Tout autoriser », le redémarrage, les droits d’administrateur, git push et les dossiers protégés restent demandés.
-- **Requêtes vérifiées.** L’origine des requêtes qui modifient l’état est contrôlée, CORS reste fermé.
-- **Secrets à part.** Ils restent dans le coffre du système et ne sont jamais renvoyés à l’application.
-- **Mises à jour signées.** Une version qui n’est pas signée par la clé du dépôt est ignorée.
+- **No port open to the Internet.** The server listens on 127.0.0.1 and the Tailscale address, never 0.0.0.0.
+- **Identity and PIN.** Your Tailscale account, then a PIN you create: 5 attempts, then a 15-minute lockout.
+- **No bypass.** Never --dangerously-skip-permissions. By default everything is asked; no answer means denied.
+- **Red list.** Even if you choose “Allow everything”, reboots, administrator rights, git push and protected folders are still asked.
+- **Checked requests.** The origin of state-changing requests is verified, CORS stays closed.
+- **Secrets kept apart.** They stay in the system store and are never sent back to the app.
+- **Signed updates.** A release not signed with the repository’s key is ignored.
 
 ## Questions
 
-<details><summary><b>Faut-il une clé API ?</b></summary><p>Non. ClaudyBot lance l’outil claude déjà connecté à votre abonnement sur le PC. Une clé reste possible si vous en préférez une.</p></details>
-<details><summary><b>Où vont mes conversations ?</b></summary><p>Elles sont enregistrées sur vos PC, et Claude Code les envoie à Anthropic comme d’habitude. ClaudyBot n’ajoute aucun serveur au milieu. Les fonctions en option qui appellent un service extérieur (cartes et trajets, voix en ligne, connecteurs, e-mail) lui envoient ce dont elles ont besoin.</p></details>
-<details><summary><b>Puis-je y accéder sans Tailscale ?</b></summary><p>Non, et c’est voulu. N’exposez jamais ce serveur à Internet.</p></details>
-<details><summary><b>Mon PC doit-il rester allumé ?</b></summary><p>Oui : c’est lui qui travaille. Le téléphone ne fait que l’afficher et le commander.</p></details>
-<details><summary><b>Y a-t-il une application iPhone ?</b></summary><p>Pas d’application native. Le navigateur fonctionne, mais l’iPhone n’a pas été essayé.</p></details>
-<details><summary><b>Les limites affichées sont-elles exactes ?</b></summary><p>Elles viennent de la même source que /usage quand Claude Code la fournit. Sinon elles sont calculées sur vos journaux et marquées « estimé ».</p></details>
-<details><summary><b>Est-ce un produit d’Anthropic ?</b></summary><p>Non. C’est un projet indépendant. « Claude » et « Claude Code » sont des marques d’Anthropic.</p></details>
+<details><summary><b>Do I need an API key?</b></summary><p>No. ClaudyBot runs the claude tool already signed in to your subscription on the PC. A key still works if you prefer one.</p></details>
+<details><summary><b>Where do my conversations go?</b></summary><p>They are stored on your PCs, and Claude Code sends them to Anthropic as usual. ClaudyBot adds no server in the middle. Optional features that call an outside service (maps and routes, online voices, connectors, e-mail) send it what they need.</p></details>
+<details><summary><b>Can I use it without Tailscale?</b></summary><p>On the PC itself, yes. From another device, no, on purpose: never expose this server to the Internet.</p></details>
+<details><summary><b>Where are my claude.ai artifacts?</b></summary><p>ClaudyBot picks up the ones Claude published from your PCs. It cannot read your claude.ai account’s list: add the others as a file with its link.</p></details>
+<details><summary><b>Must my PC stay on?</b></summary><p>Yes: it does the work. The phone only shows and steers it.</p></details>
+<details><summary><b>Is there an iPhone app?</b></summary><p>No native app. The browser version should work but has not been tried on iPhone.</p></details>
+<details><summary><b>Are the limits exact?</b></summary><p>They come from the same source as /usage when Claude Code provides it. Otherwise they are computed from your logs and marked as estimates.</p></details>
+<details><summary><b>Is this an Anthropic product?</b></summary><p>No. It is an independent project. “Claude” and “Claude Code” are Anthropic trademarks.</p></details>
 
-## Limites connues
+## Known limits
 
-- L’interface est en français uniquement.
-- L’APK n’est pas sur le Play Store : c’est une coque WebView, signée par l’auteur.
-- Terminal, coffre, empreinte et sauvegardes chiffrées reposent sur Windows ; le script Linux et macOS est minimal.
-- L’installeur n’a pas encore été essayé sur un PC neuf avec cette version, et l’iPhone n’a pas été essayé.
-- Pas d’appairage par QR code : l’authentification repose sur l’identité Tailscale et le PIN.
+- The interface is in French only.
+- The APK is not on the Play Store: it is a WebView shell, signed by the author.
+- Terminal, credential store, fingerprint and encrypted backups rely on Windows; the Linux and macOS script is minimal.
+- The installer was tried in an empty folder, without Tailscale or history, but not on a brand-new PC; iPhone has not been tried.
+- ClaudyBot-Setup.exe is not signed: Windows SmartScreen warns on first launch.
+- Cloud conversations created elsewhere are added by their link: Claude does not give apps the list.
+- No QR pairing: authentication relies on your Tailscale identity and the PIN.
 
-## Structure du dépôt
+## Repository layout
 
 | | |
 | --- | --- |
-| `remote/server` | serveur HTTP (Python, bibliothèque standard) |
-| `remote/app` | application web (HTML, CSS, JavaScript sans framework) |
-| `android` | coque Android, sans Gradle (`android/build-win.py` : JDK 17 et build-tools ; la clé de signature reste hors du dépôt) |
-| `core` | configuration, coffre, routeur de modèles, routines, mémoire |
-| `scripts` | installation |
-| `docs` | ce site, le [guide](docs/REMOTE.md) et l’[API de base (v2.0)](docs/API.md) |
+| `remote/server` | HTTP server (Python, standard library) |
+| `remote/app` | web app (HTML, CSS, JavaScript, no framework) |
+| `android` | Android shell, no Gradle (`android/build-win.py`: JDK 17 and build-tools; the signing key stays out of the repository) |
+| `core` | configuration, credential store, model router, routines, memory |
+| `pc` | Windows app (`pc/build-pc.py`: .NET Framework compiler and WebView2 SDK) |
+| `scripts` | install |
+| `docs` | this site, the [guide](docs/REMOTE.md) and the [base API (v2.0)](docs/API.md) |
 
-## Contribuer
+## Contributing
 
-[CONTRIBUTING.md](CONTRIBUTING.md). Pour une faille, voir [SECURITY.md](SECURITY.md) : n’ouvrez pas de ticket public.
+[CONTRIBUTING.md](CONTRIBUTING.md). For a vulnerability, see [SECURITY.md](SECURITY.md): please do not open a public issue.
 
-## Licence
+## License
 
-[MIT](LICENSE). Les polices embarquées sont sous SIL OFL 1.1 : textes dans [`remote/app/fonts`](remote/app/fonts).
+[MIT](LICENSE). Bundled fonts are under SIL OFL 1.1: texts in [`remote/app/fonts`](remote/app/fonts).
 
 ---
 
-<p align="center"><sub>© 2026 ClaudyBot · Conçu et développé par <a href="https://github.com/Wantre">Wantre</a> · MIT</sub></p>
+<p align="center"><sub>© 2026 ClaudyBot · Designed and built by <a href="https://github.com/Wantre">Wantre</a> · MIT</sub></p>

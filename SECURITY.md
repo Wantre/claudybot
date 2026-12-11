@@ -27,6 +27,11 @@ Désactivé tant que vous n'avez pas prêté de fenêtre. Le prêt exige le PIN,
 
 *Desktop control: off until you lend a window; needs the PIN, 60 minutes at most. Only the chosen windows are captured and touched; browsers, terminals, editors, password managers, full-screen games, elevated programs, Claude and ClaudyBot are refused. “Allow everything” never applies. In “no question” mode Claude can do whatever the lent program allows.*
 
+### Artefacts et logiciel Windows (2.24)
+- Un artefact est une page qui exécute du code : elle tourne dans un cadre isolé (`sandbox`), sans cookie ni accès à l'application ou à l'API, et ne charge que ses fichiers et des CDN connus. Son adresse est signée et expire.
+- Sans Tailscale configuré, seul le PC lui-même est accepté (hôte `127.0.0.1`, aucun en-tête de proxy), et le PIN reste obligatoire.
+- `ClaudyBot-Setup.exe` demande le niveau de l'utilisateur seulement (aucun droit d'administrateur). Il n'est pas signé : vérifiez son empreinte SHA-256, publiée avec chaque version.
+
 ### Autres couches
 - **Identité** : l’en-tête `Tailscale-User-Login` n’est cru que s’il vient de `tailscale serve` en local ; une connexion venant du tailnet est vérifiée par `tailscale whois`. Seules les identités de `remote.allowed_logins` passent ; refus par défaut.
 - **Navigateur local** : sur `127.0.0.1`, sans en-tête Tailscale, sans en-tête de proxy et avec un `Host` local (anti DNS rebinding), l’identité est celle du propriétaire ; le PIN reste exigé. Désactivable : `remote.allow_local: false`.

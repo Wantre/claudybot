@@ -1,6 +1,7 @@
 // Tableau (2.13) : premier écran de l'app. En-tête « crépuscule » (salutation, phrase d'état, demande directe à un agent),
 // puis ce qui demande Monsieur (autorisations, configuration), ce qui tourne, ce qu'il peut reprendre, son forfait et ses PC.
 import { awayCard } from "./absence.js";
+import { openArtefact, artefactURL } from "../artifacts.js";
 import { api, cfg, saveCfg } from "../api.js";
 import { state, set, on } from "../state.js";
 import { $, $$, esc, when, toast, haptic, pullToRefresh, confirmSheet, skeleton } from "../ui.js";
@@ -42,12 +43,15 @@ export async function render(root, { setBar }) {
     <div class="tb-grid"><div class="tb-col">
       <section class="tb-sec tb-runs" id="tb-runs-sec" hidden><div class="tb-h"><h2>En cours</h2></div><ul class="runs" id="runs"></ul></section>
       <section class="tb-sec tb-recent"><div class="tb-h"><h2>Reprendre</h2><a class="link" href="#/conversations">Tout voir</a></div><ul class="convos" id="recent">${skeleton(3)}</ul></section>
+      <section class="tb-sec tb-arts" id="tb-arts" hidden><div class="tb-h"><h2>Artefacts</h2><a class="link" href="#/artefacts">Tout voir</a></div><ul class="art-strip"></ul></section>
     </div><div class="tb-col">
       <section class="tb-sec tb-plan"><div class="tb-h"><h2>Forfait</h2><a class="link" href="#/limites">Détails</a></div><div class="card tb-card" id="tb-plan">${skeleton(1, "card")}</div></section>
       <section class="tb-sec tb-pcs"><div class="tb-h"><h2>Vos PC</h2><a class="link" href="#/appareils">Appareils</a></div><div class="pcs" id="pcs"></div></section>
       <section class="tb-sec tb-quick"><div class="tb-h"><h2>Raccourcis</h2></div><div class="tb-chips">
         <a class="chip" href="#/chat/new">${icon("plus")}Nouvelle conversation</a>
         <a class="chip" href="#/chat/new?eph=1">${icon("clock")}Question éphémère</a>
+        <a class="chip" href="#/artefacts">${icon("layers")}Artefacts</a>
+        <a class="chip" href="#/cloud">${icon("globe")}Cloud</a>
         <a class="chip" href="#/taches?routines">${icon("tasks")}Routines</a>
         <a class="chip" href="#/memoire">${icon("brain")}Mémoire</a>
         <a class="chip" href="#/projets">${icon("folder")}Projets</a></div></section>
@@ -160,6 +164,14 @@ export async function render(root, { setBar }) {
   cb.home().then((h) => { home = h; paintWho(); try { localStorage.setItem("cbr.tableau.home", JSON.stringify({ hero: h.hero || null, sections: (h.sections || []).map((x) => ({ agents: x.agents.map((g) => ({ slug: g.slug, name: g.name, avatar: g.avatar })) })) })); } catch { /* quota */ } }).catch(() => paintWho());
   if (api.mode === "live") cb.setup().then((s) => { setup = s; paintAlerts(); }).catch(() => {});
   paintWho();
+  api.hub.artifacts().then((d) => {   // les derniers artefacts, à un toucher
+    const last = d.artifacts.filter((a) => a.viewable).slice(0, 4), sec = $("#tb-arts", root);
+    if (!sec || !last.length) return;
+    sec.hidden = false;
+    const ul = $("ul", sec);
+    ul.innerHTML = last.map((a, i) => `<li><button type="button" class="art-tile" data-i="${i}"><span class="art-thumb" aria-hidden="true">${a.image ? `<img src="${esc(a.image)}" alt="">` : `<iframe sandbox="" tabindex="-1" loading="lazy" referrerpolicy="no-referrer" src="${esc(artefactURL(a))}"></iframe>`}</span><b>${esc(a.title)}</b></button></li>`).join("");
+    $$("[data-i]", ul).forEach((b) => (b.onclick = () => { haptic(6); openArtefact(last[+b.dataset.i]); }));
+  }).catch(() => {});
   await load().catch((e) => toast(e.message, { kind: "err" }));
   pullToRefresh($("#home-scroll", root), async () => { await load(); api.limits(true).then((x) => { L = x; paint(); }).catch(() => {}); toast("À jour."); });
   return { leave: off };

@@ -15,13 +15,19 @@ def _bundled_claude():
     c = []
     if os.environ.get("LOCALAPPDATA"):   # Microsoft Store install of Claude Desktop
         c += glob.glob(os.path.join(os.environ["LOCALAPPDATA"], "Claude-Data", "*", "claude-code", "*", "*", "claude.exe"))
+        c += glob.glob(os.path.join(os.environ["LOCALAPPDATA"], "Packages", "Claude_*", "LocalCache", "Roaming", "Claude", "claude-code", "*", "*", "claude.exe"))
     if os.environ.get("APPDATA"):        # classic installer of Claude Desktop
         c += glob.glob(os.path.join(os.environ["APPDATA"], "Claude", "claude-code", "*", "*", "claude.exe"))
     return max(c, key=ver) if c else None
 
+def _native_claude():
+    """Installeur officiel de Claude Code : parfois pas encore sur le PATH de la session."""
+    p = pathlib.Path.home() / ".local" / "bin" / "claude.exe"
+    return str(p) if p.is_file() else None
+
 def claude_bin():
     return (common.config().get("claude_bin") or shutil.which("claude") or shutil.which("claude.cmd")
-            or _bundled_claude() or "claude")
+            or _native_claude() or _bundled_claude() or "claude")
 
 def claude_argv():
     """Commande à lancer, sans passer par cmd.exe : un lanceur .cmd ou .bat (installation npm) coupe les arguments à la

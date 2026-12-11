@@ -1,8 +1,8 @@
 """Routes 2.21 : mises à jour, empreinte, synchro et sauvegardes entre PC. Montées par claudy_ext2.get/post.
 Les routes /api/peer/* ne répondent qu'à un PC appairé (relais authentifié)."""
-import re, threading
+import re, sys, threading, urllib.parse
 from core import common
-from remote.server import auth, logs
+from remote.server import auth, logs, newproject
 
 
 def _bad(J, e):
@@ -27,7 +27,77 @@ def stop_all(why, quiet=False):
     return {"turns": turns, "browsers": closed, "desktop": lent}
 
 
+def _peers(h, q, login, path):
+    """Réponses des autres PC quand la demande porte sur tous (?all=1) et vient de l'application, pas d'un pair."""
+    srv = sys.modules[type(h).__module__]
+    if not q.get("all") or getattr(h, "proxied_req", False):
+        return srv, {}
+    return srv, srv.peer_gather(path, login)
+
+
+def _all_artifacts(h, q, login, mine):
+    from remote.server import artifacts
+    srv, others = _peers(h, q, login, "/api/artifacts" + ("?session=" + urllib.parse.quote(q["session"]) if q.get("session") else ""))
+    me = srv.me_name()
+    seen = {}
+    for pc, items in [(me, mine)] + [(n, d.get("artifacts") or []) for n, d in others.items()]:
+        for a in items:
+            a = {**a, "pc": pc}
+            if pc != me and a.get("viewable"):   # sa page est relayée par ce PC (l'application ne parle qu'à lui), avec une adresse signée ici
+                a["url"] = artifacts.link(a["id"], pc)
+            key = a.get("claude_url") or pc + a["id"]
+            old = seen.get(key)
+            if not old or (a["viewable"], a.get("updated") or "") > (old["viewable"], old.get("updated") or ""):
+                seen[key] = a
+    return {"artifacts": sorted(seen.values(), key=lambda a: a.get("updated") or "", reverse=True), "gallery": "https://claude.ai/code/artifacts", "pcs": [me, *others]}
+
+
+def _all_cloud(h, q, login, mine):
+    srv, others = _peers(h, q, login, "/api/cloud")
+    me = srv.me_name()
+    sess, mirr = {}, {}
+    for pc, d in [(me, mine)] + list(others.items()):
+        for x in d.get("sessions") or []:
+            sess.setdefault(x["id"], {**x, "pc": pc})
+        for x in d.get("mirrored") or []:
+            mirr.setdefault(x["url"], {**x, "pc": pc})
+    return {**mine, "pc": me, "sessions": sorted(sess.values(), key=lambda x: x.get("updated") or "", reverse=True),
+            "mirrored": sorted(mirr.values(), key=lambda x: x.get("updated") or 0, reverse=True)[:80]}
+
+
 def get(h, p, q, login, J):
+    if p == "/api/cloud":
+        from remote.server import cloud
+        return J(_all_cloud(h, q, login, cloud.listing())) or True
+    if p == "/api/awake":
+        from remote.server import conv
+        return J(conv.awake()) or True
+    if p == "/api/conv":
+        from remote.server import conv
+        return J({"flags": conv.flags(), "sections": conv.sections()}) or True
+    if p == "/api/conv/trash":
+        from remote.server import conv
+        return J({"sessions": conv.trashed()}) or True
+    if p == "/api/conv/export":
+        from remote.server import conv
+        try:
+            auth.audit("conv-export", login=login, session=q.get("id"))
+            d = conv.export(q.get("id"))
+            if not q.get("dl"):
+                return J(d) or True
+            body = d["markdown"].encode()   # fichier à enregistrer ou à partager (application Android)
+            h.send_response(200)
+            h.send_header("Content-Type", "text/markdown; charset=utf-8")
+            h.send_header("Content-Disposition", "attachment; filename*=UTF-8''" + urllib.parse.quote(d["name"]))
+            h.send_header("Content-Length", str(len(body)))
+            h.send_header("Cache-Control", "no-store")
+            h.end_headers(); h.wfile.write(body)
+            return True
+        except KeyError as e:
+            return J({"error": str(e).strip("'\"")}, 404) or True
+    if p == "/api/artifacts":   # 2.24 : les artefacts de ce PC
+        from remote.server import artifacts
+        return J(_all_artifacts(h, q, login, artifacts.listing(q.get("session")))) or True
     if p == "/api/update":
         from remote.server import updater
         return J(updater.status()) or True
@@ -87,7 +157,74 @@ def get(h, p, q, login, J):
     return False
 
 
+def _post224(h, p, b, login, J):
+    if p == "/api/projects/new":
+        r = newproject.create(b.get("name"), b.get("path"))   # refus : 400 (voir post)
+        auth.audit("project-add", login=login, path=r["cwd"])
+        return r
+    """Cloud, conversations et veille (2.24)."""
+    from remote.server import cloud, conv
+    srv = sys.modules[type(h).__module__]
+    if p == "/api/cloud/new":
+        cwd = str(b.get("cwd") or "")
+        if not srv.allowed_cwd(cwd):
+            raise ValueError("dossier de projet non autorisé")
+        auth.audit("cloud-new", login=login, cwd=cwd)
+        return cloud.new(cwd, b.get("task"), b.get("cols") or 100, b.get("rows") or 30)
+    if p == "/api/cloud/add":
+        return cloud.add(b.get("link"), b.get("title"))
+    if p == "/api/cloud/remove":
+        return cloud.remove(b.get("id"))
+    if p == "/api/cloud/send":
+        auth.audit("cloud-send", login=login, session=b.get("id"), chars=len(str(b.get("message") or "")))
+        return cloud.send(b.get("id"), b.get("message"))
+    if p == "/api/conv":
+        return conv.set_flags(b.get("ids"), **{k: b.get(k) for k in conv.FLAGS})
+    if p in ("/api/conv/trash", "/api/conv/restore"):
+        sid = str(b.get("id") or "")
+        auth.audit("conv-" + p.rsplit("/", 1)[1], login=login, session=sid)
+        if p.endswith("restore"):
+            return conv.restore(sid)
+        h_ = srv.sessions.history(sid, 1)
+        if h_ and srv.read_only(h_["session"]["cwd"]):
+            raise ValueError("projet en lecture seule : cette conversation ne se déplace pas")
+        if srv.runs.running_for(sid):
+            raise ValueError("un tour est en cours dans cette conversation : arrêtez-le d'abord")
+        return conv.trash(sid)
+    if p == "/api/awake":
+        auth.audit("awake", login=login, minutes=b.get("minutes"))
+        return conv.awake(int(b.get("minutes") or 0))
+    return None
+
+
 def post(h, p, b, login, J):
+    if p.startswith(("/api/cloud/", "/api/conv")) or p in ("/api/awake", "/api/projects/new"):
+        try:
+            out = _post224(h, p, b, login, J)
+        except KeyError as e:
+            return J({"error": str(e).strip("'\"")}, 404) or True
+        except (ValueError, OSError) as e:
+            return J({"error": str(e)}, 400) or True
+        if out is not None:
+            return J(out) or True
+    if p == "/api/artifacts" or p.startswith("/api/artifacts/"):
+        from remote.server import artifacts, pages
+        try:
+            if p == "/api/artifacts":
+                auth.audit("artifact-add", login=login)
+                return J(artifacts.add(b.get("title"), b.get("content"), b.get("kind"), b.get("url"), b.get("description"))) or True
+            _, _, _, aid, act = (p.split("/") + [""])[:5]
+            if act not in ("delete", "undelete") or not artifacts.ID.match(aid):
+                return J({"error": "action inconnue"}, 404) or True
+            auth.audit("artifact-" + act, login=login, id=aid)
+            try:
+                return J(artifacts.delete(aid, act == "undelete")) or True
+            except KeyError:
+                return J(pages.delete(aid, act == "undelete")) or True
+        except KeyError as e:
+            return J({"error": str(e).strip("'\"")}, 404) or True
+        except ValueError as e:
+            return J({"error": str(e)}, 400) or True
     if p == "/api/stop-all":
         return J(stop_all("tout arrêter depuis l'application", quiet=True)) or True
     if p.startswith("/api/desktop/"):

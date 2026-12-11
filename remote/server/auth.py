@@ -57,7 +57,9 @@ def identity(remote_ip, headers):
             host = (headers.get("Host") or "").rsplit(":", 1)[0].strip("[]").lower()
             via_proxy = any(h in headers for h in ("X-Forwarded-For", "Forwarded", "X-Real-Ip", "Via"))
             al = cfg().get("allowed_logins", [])
-            if cfg().get("allow_local", True) and host in ("127.0.0.1", "localhost", "::1") and not via_proxy and al:
+            if cfg().get("allow_local", True) and host in ("127.0.0.1", "localhost", "::1") and not via_proxy:
+                if not al:
+                    return "ce-pc", "local"   # Tailscale pas encore configuré : le propriétaire de ce PC, depuis ce PC seulement
                 login, src = al[0], "local"
             else:
                 return None, "en-tête Tailscale-User-Login absent"

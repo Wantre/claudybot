@@ -1,6 +1,9 @@
 // Chat en streaming : historique, deltas, réflexion, appels d'outils repliables, diffs, cartes de permission, arrêt.
 import { api, cfg } from "../api.js";
 import { guestSheet } from "../guest.js";
+import { convMenu } from "../convmenu.js";
+import { loadFlags, setFlags, flagsOf } from "../convflags.js";
+import { openArtefactBy } from "../artifacts.js";
 import { state, set } from "../state.js";
 import { $, $$, el, esc, when, money, toast, haptic, skeleton, settings, confirmSheet } from "../ui.js";
 import { icon, TOOL_ICON } from "../icons.js";
@@ -167,29 +170,19 @@ export async function render(root, { params, query, setBar }) {
     else { delete x.dataset.st; x.querySelector(".agav-st")?.remove(); }
   }
   const openCtx = () => openContextSheet({ session: sid, model: foot.model, usage: usageL, onChange: (r) => (r.compact ? compactNow() : ctxRefresh()) });
+  let forkNext = false, convStyle = "";
   function moreMenu() {
-    const a = agentInfo, proj = (cwd || "").split(/[\\/]/).filter(Boolean).pop() || "";
-    const row = (k, ic, t, s2 = "", href = "") => href ? `<li><a class="set-row" href="${href}"><span class="set-ic">${icon(ic)}</span><span class="set-main"><b>${t}</b>${s2 ? `<small>${s2}</small>` : ""}</span></a></li>`
-      : `<li><button type="button" class="set-row" data-k="${k}"><span class="set-ic">${icon(ic)}</span><span class="set-main"><b>${t}</b>${s2 ? `<small>${s2}</small>` : ""}</span></button></li>`;
-    const b = el(`<ul class="set-list">
-      ${a ? row("", "agent", "Voir le profil", "Réglages, instructions, skills de " + esc(a.name), `#/agent/${encodeURIComponent(a.slug)}`) : ""}
-      ${sid ? row("rename", "pencil", "Renommer la conversation") : ""}
-      ${sid ? row("find", "search", "Rechercher dans la conversation") : ""}
-      ${sid ? row("guest", "eye", "Inviter en lecture seule", "Un lien vers cette conversation, à durée limitée") : ""}
-      ${cwd ? row("", "folder", "Fichiers", esc(proj), `#/fichiers?cwd=${encodeURIComponent(cwd)}&name=${encodeURIComponent(proj)}`) : ""}
-      ${cwd ? row("", "terminal", "Espace Code", "Changements, terminal, branches", `#/code?cwd=${encodeURIComponent(cwd)}&name=${encodeURIComponent(proj)}`) : ""}
-      ${row("ctx", "gauge", "Forfait et contexte", "Utilisation " + esc(document.querySelector("#cb-ctx span")?.textContent || "") + " · fenêtre de contexte, /compact")}
-      ${a ? row("", "plus", "Nouvelle conversation", "avec " + esc(a.name), `#/chat/new?${new URLSearchParams({ agent: a.slug, agentName: a.name })}`) : ""}
-      ${a ? row("share", "share", "Partager comme modèle…", "Exporter l'agent (sans secrets)") : ""}
-      <li class="set-row bar-pc"><span class="set-ic"><span class="pc-dot" aria-hidden="true"></span></span><span class="set-main"><b>PC : ${esc(pcName())}</b><small>Où tourne cette conversation</small></span></li></ul>`);
-    const sh = sheet({ title: a ? a.name : (session?.title || "Conversation"), body: b });
-    const on = (k, f) => { const x = b.querySelector(`[data-k=${k}]`); if (x) x.onclick = () => { sh.close(); f(); }; };
-    on("rename", renameConv); on("find", findInThread); on("ctx", openCtx); on("guest", () => guestSheet(sid));
-    on("share", async () => {
-      try { const d = await cb.studioExport(a.slug); const blob = new Blob([JSON.stringify(d, null, 2)], { type: "application/json" }); const f = new File([blob], `${a.slug}.agent.json`, { type: "application/json" });
+    const a = agentInfo;
+    convMenu({
+      sid, session, agent: a, cwd, usage: document.querySelector("#cb-ctx span")?.textContent || "",
+      rename: renameConv, find: findInThread, forfait: openCtx, guest: () => guestSheet(sid), restyle: (v) => (convStyle = v),
+      lastText: $$(".msg.user .bubble", thread).pop()?.textContent || "",
+      fork: () => { forkNext = true; toast("Écrivez la suite : elle partira dans une copie, l'originale reste telle quelle.", { ms: 6000 }); composer.focus(); },
+      shareAgent: async () => {
+        const d = await cb.studioExport(a.slug); const blob = new Blob([JSON.stringify(d, null, 2)], { type: "application/json" }); const f = new File([blob], `${a.slug}.agent.json`, { type: "application/json" });
         if (navigator.canShare && navigator.canShare({ files: [f] })) await navigator.share({ files: [f], title: a.name });
         else { const u = URL.createObjectURL(blob); const l = document.createElement("a"); l.href = u; l.download = f.name; l.click(); setTimeout(() => URL.revokeObjectURL(u), 4000); }
-      } catch (e) { if (e.name !== "AbortError") toast(e.message, { kind: "err" }); }
+      },
     });
   }
   function renameConv() {
@@ -238,11 +231,26 @@ export async function render(root, { params, query, setBar }) {
   };
   bar(isNew ? "Nouvelle conversation" : "Conversation", query.get("project") || "");
 
-  // ---------- défilement collant
-  let stick = true;
-  cs.addEventListener("scroll", () => { stick = cs.scrollHeight - cs.scrollTop - cs.clientHeight < 80; jump.hidden = stick; }, { passive: true });
-  const down = (force) => { if (stick || force) cs.scrollTop = cs.scrollHeight; };
-  jump.onclick = () => { stick = true; cs.scrollTo({ top: cs.scrollHeight, behavior: "smooth" }); };
+  // ---------- défilement collant : on suit le texte seulement quand on est en bas ; remonter, même un peu, l'arrête
+  let stick = true, lastTop = 0, touching = false;
+  const gap = () => cs.scrollHeight - cs.scrollTop - cs.clientHeight;
+  const follow = (on) => { stick = on; jump.hidden = on; };
+  cs.addEventListener("scroll", () => {
+    const top = cs.scrollTop, up = top < lastTop - 1; lastTop = top;
+    if (gap() <= 2) follow(true);
+    else if (up) follow(false);
+    else if (gap() < 40) follow(true);
+  }, { passive: true });
+  cs.addEventListener("wheel", (e) => { if (e.deltaY < 0 && cs.scrollTop > 0) follow(false); }, { passive: true });
+  // La fin du toucher est écoutée sur l'élément touché : s'il est redessiné pendant la réponse, elle n'arrive plus jusqu'au fil.
+  cs.addEventListener("touchstart", (e) => {
+    touching = true;
+    const at = e.target, end = (x) => { if (x.touches.length) return; touching = false; at.removeEventListener("touchend", end); at.removeEventListener("touchcancel", end); };
+    at.addEventListener("touchend", end, { passive: true }); at.addEventListener("touchcancel", end, { passive: true });
+  }, { passive: true });
+  /** force : on revient en bas quoi qu'il arrive (envoi d'un message, ouverture du fil). */
+  const down = (force) => { if (force) follow(true); if (force || (stick && !touching)) { cs.scrollTop = cs.scrollHeight; lastTop = cs.scrollTop; } };
+  jump.onclick = () => { follow(true); cs.scrollTo({ top: cs.scrollHeight, behavior: "smooth" }); };
 
   // ---------- rendu
   const userMsg = (text, ts, files = []) => {
@@ -279,6 +287,17 @@ export async function render(root, { params, query, setBar }) {
     $(".think-body", d).textContent = text; B().append(d);
     if (minimal()) { grp._c.think = (grp._c.think || 0) + 1; grpPaint(); }
   };
+  // artefact publié (par Claude ou par ClaudyBot) : une carte pour l'ouvrir, hors du groupe replié
+  const artCard = (input) => {
+    const i = parse(input) || {};
+    const title = i.title || String(i.file_path || "").split(/[\\/]/).pop() || "Artefact";
+    endGrp();
+    const card = el(`<button type="button" class="art-card"><span class="art-card-ic">${icon("layers")}</span><span><b></b><small>Artefact · toucher pour l'ouvrir</small></span>${icon("chev")}</button>`);
+    $("b", card).textContent = title;
+    card.onclick = () => openArtefactBy({ id: card.dataset.id, session: sid, title });
+    T().append(card);
+  };
+  const isPublish = (name, input) => name === "mcp__cbremote__artifact_publish" || (name === "Artifact" && !!parse(input)?.file_path && [undefined, "publish"].includes(parse(input)?.action));
   const addTool = (name, input, running = false) => {
     const cx = connectorTool(name);
     const d = el(`<details class="tool${cx ? " cx" : ""}" data-state="${running ? "run" : "ok"}"><summary>
@@ -289,6 +308,7 @@ export async function render(root, { params, query, setBar }) {
     if ((name === "Edit" || name === "MultiEdit") && running) d.open = false;
     if (PLUMBING.has(name) && minimal()) { d.hidden = true; T().append(d); return d; }
     if (name === "SendUserFile" && minimal()) { d.hidden = true; T().append(d); return d; }   // montré en pièces jointes (addShared)
+    if (isPublish(name, input)) { artCard(input); return d; }
     B().append(d); const mr = mediaRow(typeof input === "string" ? input : JSON.stringify(input || ""), name === "Write" && parse(input)?.file_path ? [parse(input).file_path] : [], VIEWABLE); if (mr) d.after(mr);
     if (minimal()) {
       const k = TKIND(name); grp._c[k] = (grp._c[k] || 0) + 1;
@@ -421,7 +441,12 @@ export async function render(root, { params, query, setBar }) {
       case "init":
         if (ev.model) setModel(ev.model);
         if (ev.session_id) composer.draft(draftId(ev.session_id));
-        if (ev.session_id && !sid) { sid = ev.session_id; curSid = sid; history.replaceState(null, "", `#/chat/${encodeURIComponent(sid)}`); }
+        if (ev.session_id && (!sid || (forkNext && ev.session_id !== sid))) {   // nouvelle conversation, ou copie qui prend la suite
+          const copy = !!sid; sid = ev.session_id; curSid = sid; history.replaceState(null, "", `#/chat/${encodeURIComponent(sid)}`);
+          if (copy) toast("Vous êtes dans la copie.");
+          if (convStyle) setFlags(sid, { style: convStyle }).catch(() => {});
+        }
+        forkNext = false;
         if (!typingEl) typingEl = typing(); break;
       case "thinking": addThinking(ev.text, Math.max(1, Math.round((performance.now() - t0) / 1000))); hadThink++; workBar("Réfléchit"); break;
       case "delta":
@@ -448,6 +473,7 @@ export async function render(root, { params, query, setBar }) {
         $("small", card).textContent = ev.title || ev.url; break;
       }
       case "suggest": endGrp(); T().append(suggestCard(ev.suggestion)); haptic(8); break;
+      case "artifact": { const c = $$(".art-card", thread).pop(); if (c) { c.dataset.id = ev.id; $("b", c).textContent = ev.title; } haptic(8); break; }
       case "perm": permCard(ev); api.addInbox({ id: "perm-" + ev.id, kind: "perm", title: "Permission demandée", body: `${ev.tool} · ${toolSummary(ev.tool, ev.input)}`, href: "#/chat/" + encodeURIComponent(sid || "") }); break;
       case "perm_done": resolvePerm(ev.id, ev.decision); break;
       case "perm_auto": {   // accepté sans déranger Monsieur (règle « Toujours » ou « Tout autoriser ») : discret, sur la ligne de l'outil
@@ -480,6 +506,7 @@ export async function render(root, { params, query, setBar }) {
         t.append(el(`<p class="turn-foot"><span class="mdot ${mm.cls || ""}" aria-hidden="true"></span>${esc(mm.name)}${foot.effort ? " · " + esc(effortName(foot.effort) || foot.effort) : ""} · ${secs} s${ev.cost != null ? " · " + money(ev.cost) : ""}</p>`));
         const doneRun = run; if (doneRun && cwd && !ev.cancelled) turnCard(t, doneRun);
         composer.setRunning(false); run = null; closeStream = null; turn = null; haptic(8);
+        nextHeld(!!ev.cancelled || !!ev.is_error);
         ownTurn = true; setTimeout(() => syncNew({ paint: false }), 800);   // ce tour est déjà affiché : on avance seulement le compteur
         set({ runs: state.runs.filter((r) => r.session_id !== sid) });
         if (document.visibilityState === "visible" && !document.querySelector(".call")) toast(ev.is_error ? "Tour terminé avec une erreur." : "Tour terminé.");
@@ -535,6 +562,31 @@ export async function render(root, { params, query, setBar }) {
     b.querySelectorAll("[data-r]").forEach((x) => (x.onclick = () => { sh.close(); openTurn(x.dataset.r); }));
   }
 
+  // messages écrits pendant un tour : ils partent à la suite, un par un
+  const held = [];
+  const heldBox = el(`<div class="held" aria-live="polite"></div>`);
+  function holdBack(b) {
+    const w = el(`<p class="held-msg">${icon("clock")}<span></span><button type="button" class="btn small ghost">Annuler</button></p>`);
+    $("span", w).textContent = "Après ce tour : " + (b.display || b.message).slice(0, 160);
+    const item = { b, w };
+    $("button", w).onclick = () => {
+      held.splice(held.indexOf(item), 1); w.remove(); composer.addText(b.display || "");
+      if (b.attachments && b.attachments.length) toast("Les pièces jointes sont à rajouter.");
+    };
+    held.push(item); heldBox.append(w); composer.el.prepend(heldBox);
+  }
+  /** Fin d'un tour : le suivant part ; après un arrêt ou une erreur, les textes reviennent dans le champ. */
+  function nextHeld(giveBack) {
+    if (!held.length) return;
+    if (giveBack) { takeBack(); return; }
+    const item = held.shift(); item.w.remove();
+    setTimeout(() => { if (alive) composer.resend(item.b); else composer.addText(item.b.display || ""); }, 400);
+  }
+  function takeBack() {
+    composer.addText(held.map((x) => x.b.display || "").filter(Boolean).join("\n\n"));
+    held.splice(0).forEach((x) => x.w.remove());
+  }
+
   function attach(runId, from = 0) {
     run = runId; t0 = performance.now(); composer.setRunning(true);
     closeStream = api.stream(runId, onEvent, { from, onState: (s) => { cs.classList.toggle("reconnecting", s === "retry"); } });
@@ -577,6 +629,7 @@ export async function render(root, { params, query, setBar }) {
   const composer = createComposer({
     readOnly: false, needProject: isNew && !cwd && !query.get("group"), fixedAgent: agentQ, ephemeral: !!query.get("eph"),
     onSend: async (b) => {
+      if ((run || sending) && !b.voice) { holdBack(b); return; }
       sendGen++; sending = true;
       const cid = newCid();
       let sentBody = null;
@@ -586,7 +639,7 @@ export async function render(root, { params, query, setBar }) {
       if (b.location) um.append(el(`<p class="msg-loc">${icon("locate")}<span>Position partagée${b.location.acc ? ` · ±${Math.round(b.location.acc)} m` : ""}</span></p>`));
       newTurn(); typingEl = typing(); down(true);
       try {
-        sentBody = { cid, group: groupInfo?.id, everyone: b.everyone, mentions: b.mentions, message: b.message, session_id: sid || undefined, cwd: sid || groupInfo ? undefined : (b.cwd || cwd), agent: groupInfo ? undefined : b.agent, model: b.model, effort: b.effort, boost: b.boost, ephemeral: b.ephemeral, voice: b.voice || undefined, attachments: b.attachments && b.attachments.length ? b.attachments : undefined, location: b.location || undefined };
+        sentBody = { cid, group: groupInfo?.id, everyone: b.everyone, mentions: b.mentions, message: b.message, session_id: sid || undefined, cwd: sid || groupInfo ? undefined : (b.cwd || cwd), agent: groupInfo ? undefined : b.agent, model: b.model, effort: b.effort, boost: b.boost, ephemeral: b.ephemeral, voice: b.voice || undefined, fork: (forkNext && sid) ? true : undefined, style: convStyle || undefined, attachments: b.attachments && b.attachments.length ? b.attachments : undefined, location: b.location || undefined };
         const r = await api.chat(sentBody);
         foot.model = r.model; foot.effort = r.effort; setModel(r.model);
         set({ runs: [...state.runs, { id: r.run, session_id: sid, cwd, title: session?.title || b.message.slice(0, 60) }] });
@@ -678,9 +731,8 @@ export async function render(root, { params, query, setBar }) {
       if (run || sending || !thread.isConnected || gen0 !== sendGen) return;   // un tour est parti pendant l'attente : ce tour s'affiche déjà lui-même
       if (h.offset === 0 && (h.total ?? 0) < seen) { seen = h.total ?? 0; return; }   // historique compacté : on garde l'affichage
       if (paint && h.items?.length) {
-        const near = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 160;
         turn = null; for (const it of h.items) paintItem(it); turn = null;
-        if (near) down(true);
+        down();
       }
       if (h.total != null) { seen = h.total; ownTurn = false; }
       extLive(!!h.active && !h.running);
@@ -731,7 +783,11 @@ export async function render(root, { params, query, setBar }) {
       let h;
       try { h = await api.session(sid, { fresh: true }); }
       catch (e) { if (!cached || !cached.session) throw e; h = { ...cached, running: null }; toast("Hors ligne : dernière version connue de la conversation."); }
-      if (!cached || !cached.session || sig(cached) !== sig(h)) paintHist(h);
+      if (!cached || !cached.session) paintHist(h);
+      else if (sig(cached) !== sig(h)) {   // repeint pendant la lecture : la place est gardée
+        const was = stick, keep = cs.scrollTop; paintHist(h);
+        if (was) down(true); else { cs.scrollTop = keep; lastTop = keep; follow(false); }
+      }
       function paintHist(h) {
       session = h.session; readOnly = !!session.read_only; cwd = session.cwd;
       if (session.group) { groupInfo = session.group; composer.setGroup(session.group); }
@@ -751,6 +807,7 @@ export async function render(root, { params, query, setBar }) {
       setModel(h.model);
       }
       if (readOnly) { composer.el.remove(); }
+      loadFlags().then(() => { const f = flagsOf(sid); convStyle = f.style || convStyle; if (f.unread) setFlags(sid, { unread: false }).catch(() => {}); });
       cb.suggestions(sid).then((d) => { if (thread.isConnected) for (const x of d.suggestions || []) if (x.status === "pending" && !thread.querySelector(`[data-sugg="${x.id}"]`)) thread.append(suggestCard(x)); }).catch(() => {});
       if (cwd) cb.codeTurns(cwd, sid).then((d) => {
         if (!d.turns.length || !thread.isConnected) return;
@@ -769,10 +826,10 @@ export async function render(root, { params, query, setBar }) {
     } catch (e) {
       thread.innerHTML = `<p class="turn-err" role="alert">${icon("alert")}<span>${esc(e.message)}</span></p>`;
     }
-    requestAnimationFrame(() => down(true));
+    requestAnimationFrame(() => down());
   }
   // boutons d'une réponse (bloc cbui « actions ») : envoyés comme un message de Monsieur
   const onCbSend = (e) => { if (typeof e.detail === "string" && e.detail.trim()) composer.sendText(e.detail); };
   window.addEventListener("cb-send", onCbSend);
-  return { leave: () => { alive = false; composer.leave(); closeStream && closeStream(); clearInterval(syncTimer); document.removeEventListener("visibilitychange", onVis); window.removeEventListener("cb-send", onCbSend); window.removeEventListener("cb-outbox-sent", onOutbox); } };
+  return { leave: () => { alive = false; takeBack(); composer.leave(); closeStream && closeStream(); clearInterval(syncTimer); document.removeEventListener("visibilitychange", onVis); window.removeEventListener("cb-send", onCbSend); window.removeEventListener("cb-outbox-sent", onOutbox); } };
 }
