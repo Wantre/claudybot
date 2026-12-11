@@ -1,7 +1,7 @@
 // Contrôle du bureau (2.23) : prêter à Claude une fenêtre du PC, la suivre en direct, l'arrêter.
 import { cb } from "../claudy/api.js";
 import { desktopShotURL } from "../api.js";
-import { $, $$, esc, toast, haptic, skeleton } from "../ui.js";
+import { $, $$, esc, toast, haptic, skeleton, confirmSheet } from "../ui.js";
 import { icon } from "../icons.js";
 import { state } from "../state.js";
 
@@ -13,11 +13,23 @@ export async function render(root, { setBar }) {
   setBar({ title: "Bureau", eyebrow: state.me?.pc || "Ce PC", back: true, fab: false, tabbar: false });
   root.innerHTML = `<div class="scroll"><div class="bd"><header class="page-head" id="bd-intro"><h1 class="display">Prêter une fenêtre</h1>
     <p class="lede sub">Claude ne voit et ne touche que les fenêtres que vous choisissez, pendant le temps que vous donnez.</p></header>
-    <div id="bd">${skeleton(3)}</div></div></div>`;
+    <div id="bd">${skeleton(3)}</div>
+    <section class="bd-all"><button type="button" class="btn ghost" id="bd-all">${icon("stop")}Tout arrêter sur ce PC</button>
+    <p class="note">Reprend les fenêtres, interrompt les tours de Claude en cours et ferme les navigateurs des agents. Vos programmes ne sont pas fermés.</p></section></div></div>`;
   const box = $("#bd", root);
   let alive = true, st = null, list = null, built = "", frameTimer = 0, shown = null;
   const pick = new Set();
   let minutes = 15, mode = "demander";
+
+  $("#bd-all", root).onclick = async () => {
+    haptic(20);
+    if (!(await confirmSheet({ title: "Tout arrêter ?", text: "Les tours de Claude en cours sur ce PC sont interrompus.", ok: "Tout arrêter", danger: true }))) return;
+    try {
+      const r = await cb.stopAll();
+      toast(`Arrêté. Tours : ${r.turns}, navigateurs : ${r.browsers}${r.desktop ? ", fenêtres reprises" : ""}.`);
+      built = ""; list = null; await refresh(true);
+    } catch (e) { toast(e.message, { kind: "err" }); }
+  };
 
   async function refresh(withList) {
     st = await cb.desktop();
@@ -75,7 +87,7 @@ export async function render(root, { setBar }) {
       ${st.windows.length > 1 ? `<div class="bd-tabs" role="tablist">${st.windows.map((w) => `<button type="button" role="tab" class="chip" aria-selected="${w.id === shown}" data-w="${w.id}">${esc(w.app)}</button>`).join("")}</div>` : ""}
       <figure class="bd-view empty"><img id="bd-img" alt="Fenêtre prêtée, en direct"><figcaption>Image en attente…</figcaption></figure>
       <button type="button" class="btn danger bd-stop" id="bd-stop">${icon("stop")}Arrêter maintenant</button>
-      <p class="note">Sur le PC : ${esc(st.hotkey)}${st.hotkey_ok === false ? " (pris par un autre programme)" : ""} ou le bandeau rouge. Bouger la souris met en pause.</p>
+      <p class="note">Sur le PC, ${esc(st.hotkey)}${st.hotkey_ok === false ? " (pris par un autre programme)" : ""} ou le bandeau rouge arrêtent tout. Bouger la souris met en pause.</p>
       <p class="note">Demandez-lui dans une conversation, par exemple : « Dans la fenêtre prêtée, écris la liste des courses. »</p>
       <ul class="bd-log" id="bd-log"></ul>`;
     $$("[data-w]", box).forEach((b) => (b.onclick = () => { shown = +b.dataset.w; $$("[data-w]", box).forEach((x) => x.setAttribute("aria-selected", x === b)); frame(); }));

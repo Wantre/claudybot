@@ -29,7 +29,7 @@ Claude peut agir dans un programme de votre PC : vous lui prêtez une fenêtre, 
 <li><b>Vous prêtez, il regarde</b> : Une à trois fenêtres, de 5 à 60 minutes, avec votre PIN. Le reste de l’écran n’est jamais capturé.</li>
 <li><b>Chaque geste demandé</b> : Clic, saisie ou touche : la carte arrive sur le téléphone. Vous pouvez aussi le laisser faire dans ces fenêtres.</li>
 <li><b>Vue en direct</b> : La fenêtre prêtée en image sur votre téléphone, le journal des gestes et un bouton Arrêter.</li>
-<li><b>Arrêt sur le PC</b> : Ctrl+Alt+F12 ou le bandeau rouge. Bouger la souris met le prêt en pause.</li>
+<li><b>Tout arrêter</b> : Un bouton sur le téléphone ; sur le PC, Ctrl+Alt+F12 ou le bandeau rouge. Bouger la souris met en pause.</li>
 <li><b>Jamais prêtés</b> : Navigateurs, terminaux, éditeurs de code, mots de passe, jeux, prise en main à distance, Claude et ClaudyBot.</li>
 <li><b>Windows</b> : Fonctionne sur les PC Windows. « Tout autoriser » ne s’y applique pas.</li>
 </ul>

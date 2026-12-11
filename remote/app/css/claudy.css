@@ -349,3 +349,5 @@ figure.code figcaption > span:first-child { margin-right: auto; }
 .bd-log { list-style: none; margin: 14px 0 0; padding: 0; font-size: var(--fs-sm); color: var(--ink-2); }
 .bd-log li { display: flex; gap: 10px; padding: 6px 0; border-top: 1px solid var(--line-2); }
 .bd-log time { color: var(--ink-3); flex: none; font-variant-numeric: tabular-nums; }
+.bd-all { margin-top: 22px; border-top: 1px solid var(--line-2); padding-top: 14px; }
+.bd-all .btn { width: 100%; justify-content: center; color: var(--err); }

@@ -29,7 +29,7 @@ Claude can act inside a program on your PC: you lend it one window, and only tha
 <li><b>You lend, it looks</b>: One to three windows, for 5 to 60 minutes, with your PIN. The rest of the screen is never captured.</li>
 <li><b>Every gesture asked</b>: Click, typing or key: a card reaches your phone. You may also let it work inside those windows.</li>
 <li><b>Live view</b>: The lent window as a picture on your phone, a log of gestures and a Stop button.</li>
-<li><b>Stop on the PC</b>: Ctrl+Alt+F12 or the red banner. Moving the mouse pauses the loan.</li>
+<li><b>Stop everything</b>: One button on the phone; on the PC, Ctrl+Alt+F12 or the red banner. Moving the mouse pauses.</li>
 <li><b>Never lent</b>: Browsers, terminals, code editors, password managers, games, remote-control tools, Claude and ClaudyBot.</li>
 <li><b>Windows</b>: Works on Windows PCs. “Allow everything” does not apply here.</li>
 </ul>

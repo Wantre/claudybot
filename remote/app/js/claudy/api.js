@@ -143,6 +143,7 @@ export const cb = {
   connectorCatalog: (p) => G("/api/connectors/catalog", p, { timeout: 45000 }),
   connectorDetail: (slug) => G(`/api/connectors/catalog/${encodeURIComponent(slug)}`, {}, { timeout: 45000 }),
   connectorToggle: (name, on) => P("/api/connectors/toggle", { name, on }),
+  stopAll: () => P("/api/stop-all"),
   desktop: () => G("/api/desktop"),
   desktopWindows: () => G("/api/desktop/windows"),
   desktopAct: (act, body) => P(`/api/desktop/${act}`, body),

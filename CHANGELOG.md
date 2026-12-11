@@ -4,6 +4,11 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), ver
 
 ## [Non publié]
 
+## [2.23.1] — 2026-12-11
+### Ajouté
+- **Tout arrêter sur ce PC** (écran Bureau) : reprend les fenêtres prêtées, interrompt les tours de Claude en cours et ferme les navigateurs des agents.
+- Sur le PC, Ctrl+Alt+F12 et le bandeau rouge font désormais la même chose.
+
 ## [2.23.0] — 2026-12-11
 Serveur 2.23.0, APK 1.11.0 (inchangé).
 

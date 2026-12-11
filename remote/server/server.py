@@ -17,7 +17,7 @@ from remote.server import claudy_ext, agenthome, pinsync, convsync, agentlink, m
 
 APP = ROOT / "remote" / "app"          # real UI (designer)
 TESTC = ROOT / "remote" / "testclient"  # minimal test client
-VERSION = "2.23.0"
+VERSION = "2.23.1"
 EFFORTS = ["low", "medium", "high", "xhigh", "max"]
 SENT = {}   # envois récents identifiés par l'app (file hors ligne) -> réponse déjà donnée
 MODELS = [{"id": "auto", "label": "Auto (routeur)"}, {"id": "haiku", "label": "Haiku — rapide"},
@@ -187,6 +187,7 @@ updater.VERSION = VERSION
 updater.RUNNING = lambda: sum(1 for r in runs.RUNS.values() if not r.done)
 updater.NOTIFY = lambda title, body, url: push.notify(title, body, url, kind="agent")
 desktop.NOTIFY = lambda title, body, url: push.notify(title, body, url, kind="agent")   # contrôle du bureau (2.23.0)
+desktop.PANIC = lambda why: claudy_ext3.stop_all(why)                                    # Ctrl+Alt+F12 sur le PC (2.23.1)
 devicelink.PEERS, devicelink.OPEN = peers, peer_open
 push.ME = me_name
 devicelink.H.update(me_name=me_name, pcs_status=pcs_status, read_only=read_only, rcfg=rcfg, version=VERSION)

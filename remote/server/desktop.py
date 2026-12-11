@@ -5,7 +5,8 @@ Garde-fous :
 - Claude ne voit et ne touche que les fenêtres prêtées (et leurs boîtes de dialogue) : jamais le reste de l'écran ;
 - jamais prêtables : navigateurs, terminaux, éditeurs de code, Explorateur, réglages Windows, gestionnaires de mots de passe,
   jeux et plein écran, programmes élevés, Claude et ClaudyBot (Claude ne peut pas approuver ses propres demandes) ;
-- arrêt immédiat : bouton dans l'app, Ctrl+Alt+F12 ou le bandeau sur le PC ; bouger la souris met le prêt en pause.
+- arrêt immédiat : bouton dans l'app ; sur le PC, Ctrl+Alt+F12 ou le bandeau arrêtent TOUT (prêt, tours, navigateurs des agents) ;
+  bouger la souris met le prêt en pause.
 Windows seulement, bibliothèque standard (ctypes)."""
 import base64, ctypes, json, os, re, secrets, subprocess, sys, threading, time
 from core import common
@@ -14,6 +15,7 @@ from remote.server import logs
 WIN = os.name == "nt"
 MAX_WINDOWS, MAX_MINUTES, MAX_TEXT, SHOT_WIDTH = 3, 60, 2000, 1280
 NOTIFY = lambda title, body, url: None   # branché par server.py
+PANIC = lambda why: stop(why)            # server.py le remplace par « tout arrêter » (tours et navigateurs compris)
 _lock = threading.RLock()
 SESSION = None
 _asked = [0.0]
@@ -398,8 +400,8 @@ def resume():
 BANNER = r"""
 import sys, tkinter as tk
 r = tk.Tk(); r.title("ClaudyBot : contrôle en cours"); r.overrideredirect(True); r.attributes("-topmost", True); r.configure(bg="#b3261e")
-tk.Label(r, text="ClaudyBot utilise une fenêtre de ce PC   ·   Ctrl+Alt+F12 pour arrêter", bg="#b3261e", fg="white", font=("Segoe UI", 10)).pack(side="left", padx=(14, 10), pady=6)
-tk.Button(r, text="Arrêter", command=r.destroy, relief="flat", bg="white", fg="#b3261e", font=("Segoe UI", 10, "bold")).pack(side="left", padx=(0, 6), pady=4)
+tk.Label(r, text="ClaudyBot utilise une fenêtre de ce PC   ·   Ctrl+Alt+F12 pour tout arrêter", bg="#b3261e", fg="white", font=("Segoe UI", 10)).pack(side="left", padx=(14, 10), pady=6)
+tk.Button(r, text="Tout arrêter", command=r.destroy, relief="flat", bg="white", fg="#b3261e", font=("Segoe UI", 10, "bold")).pack(side="left", padx=(0, 6), pady=4)
 r.update_idletasks(); r.geometry("+%d+0" % ((r.winfo_screenwidth() - r.winfo_width()) // 2))
 r.after(int(float(sys.argv[1]) * 1000), r.destroy); r.mainloop()
 """
@@ -421,7 +423,7 @@ def _watch(sid):
         msg, born = W.MSG(), time.time()
         while SESSION and SESSION["id"] == sid:
             if u32.PeekMessageW(ctypes.byref(msg), None, 0x0312, 0x0312, 1):   # WM_HOTKEY
-                stop("arrêt au clavier sur le PC")
+                PANIC("arrêt au clavier sur le PC")
                 break
             if time.time() >= s["until"]:
                 stop("le temps est écoulé")
@@ -429,7 +431,7 @@ def _watch(sid):
             b = s.get("banner")
             if b and b.poll() is not None:
                 if time.time() - born > 3:
-                    stop("arrêt depuis le bandeau du PC")
+                    PANIC("arrêt depuis le bandeau du PC")
                     break
                 s["banner"] = None   # le bandeau n'a pas pu s'afficher : le prêt reste, les autres arrêts aussi
                 _note(s, "Bandeau indisponible sur ce PC")

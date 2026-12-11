@@ -341,11 +341,11 @@ export const api = {
 };
 
 const DEMO_DEVICES = { backend: "Running", health: [], suffix: "exemple.ts.net", devices: [
-  { name: "tour-monsieur", os: "windows", ips: ["100.64.0.10"], ip4: "100.64.0.10", online: true, direct: true, latency: 0, mine: true, self: true, server: { pc: "TOUR-MONSIEUR", version: "2.23.0", port: 8791, url: "http://100.64.0.10:8791/", ms: 0 } },
-  { name: "portable-x1", os: "windows", ips: ["100.64.0.11"], ip4: "100.64.0.11", online: true, direct: true, latency: 38, mine: true, self: false, server: { pc: "PORTABLE-X1", version: "2.23.0", port: 8791, url: "http://100.64.0.11:8791/", ms: 38 } },
+  { name: "tour-monsieur", os: "windows", ips: ["100.64.0.10"], ip4: "100.64.0.10", online: true, direct: true, latency: 0, mine: true, self: true, server: { pc: "TOUR-MONSIEUR", version: "2.23.1", port: 8791, url: "http://100.64.0.10:8791/", ms: 0 } },
+  { name: "portable-x1", os: "windows", ips: ["100.64.0.11"], ip4: "100.64.0.11", online: true, direct: true, latency: 38, mine: true, self: false, server: { pc: "PORTABLE-X1", version: "2.23.1", port: 8791, url: "http://100.64.0.11:8791/", ms: 38 } },
   { name: "pixel", os: "android", ips: ["100.64.0.12"], ip4: "100.64.0.12", online: true, direct: true, latency: null, mine: true, self: false, server: null },
   { name: "nas", os: "linux", ips: ["100.64.0.13"], ip4: "100.64.0.13", online: false, last_seen: new Date(Date.now() - 5.5 * 3600e3).toISOString(), direct: false, relay: "par", latency: null, mine: true, self: false, server: null }] };
-const DEMO_LOGS = { pc: "démo", version: "2.23.0", count: 4, lines: [
+const DEMO_LOGS = { pc: "démo", version: "2.23.1", count: 4, lines: [
   { ts: new Date(Date.now() - 600e3).toISOString(), level: "info", src: "server", msg: "serveur 2.2.0 démarré : 127.0.0.1:8791" },
   { ts: new Date(Date.now() - 400e3).toISOString(), level: "info", src: "audit", msg: "login" },
   { ts: new Date(Date.now() - 300e3).toISOString(), level: "warn", src: "audit", msg: "pin-fail ip=100.64.0.12" },

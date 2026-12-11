@@ -10,6 +10,23 @@ def _bad(J, e):
     return True
 
 
+def stop_all(why, quiet=False):
+    """Arrêt global de ce PC : fenêtres reprises, tours de Claude interrompus, navigateurs des agents fermés.
+    Seuls nos propres processus sont arrêtés ; le terminal de Monsieur et ses programmes ne sont pas touchés."""
+    from remote.server import runs, browser, desktop
+    lent = desktop.stop(why, quiet=quiet)["stopped"]
+    turns = sum(1 for r in list(runs.RUNS.values()) if not r.done and runs.cancel(r.id))
+    closed = 0
+    for s in browser.sessions():
+        try:
+            browser.act(s["key"], "close", human=True)
+            closed += 1
+        except Exception as e:
+            logs.exc("arrêt global", e)
+    auth.audit("stop-all", why=why, turns=turns, browsers=closed, desktop=lent)
+    return {"turns": turns, "browsers": closed, "desktop": lent}
+
+
 def get(h, p, q, login, J):
     if p == "/api/update":
         from remote.server import updater
@@ -71,6 +88,8 @@ def get(h, p, q, login, J):
 
 
 def post(h, p, b, login, J):
+    if p == "/api/stop-all":
+        return J(stop_all("tout arrêter depuis l'application", quiet=True)) or True
     if p.startswith("/api/desktop/"):
         from remote.server import desktop
         act = p.rsplit("/", 1)[1]
