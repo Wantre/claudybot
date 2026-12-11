@@ -28,6 +28,12 @@ export async function bioEnable(pin) {
   return rec;
 }
 
+// 2.28 : preuve par empreinte à envoyer avec une demande (ouvrir une entrée du coffre), sans rouvrir de session
+export async function bioProof() {
+  const { challenge } = await api.sys.bioChallenge(bioId());
+  return { id: bioId(), challenge, signature: await sign(challenge) };
+}
+
 export async function bioUnlock() {
   let challenge;
   try { ({ challenge } = await api.sys.bioChallenge(bioId())); }

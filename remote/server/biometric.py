@@ -88,11 +88,11 @@ def challenge(kid, login):
     return c
 
 
-def unlock(kid, chal, signature_b64, login, ip):
-    """(jeton de session, code HTTP)."""
+def check(kid, chal, signature_b64, login, ip):
+    """La signature du défi est-elle bonne ? Rend le code HTTP (200, 401, 429) ; mêmes limites d'essais que l'ouverture."""
     key = f"bio|{login}|{ip}"
     if auth.rate_limited(key):
-        return None, 429
+        return 429
     with _lock:
         hit = _challenges.pop(str(chal), None)   # un défi ne sert qu'une fois
     rec = _load().get(str(kid))
@@ -106,7 +106,15 @@ def unlock(kid, chal, signature_b64, login, ip):
     if not ok:
         auth.note_failure(key)
         auth.audit("bio-fail", login=login, ip=ip)
-        return None, 401
+        return 401
+    return 200
+
+
+def unlock(kid, chal, signature_b64, login, ip):
+    """(jeton de session, code HTTP)."""
+    code = check(kid, chal, signature_b64, login, ip)
+    if code != 200:
+        return None, code
     tok = auth.new_session(login, ip, via="empreinte")
     auth.trust_device(ip, login, time.time() + auth.ttl(), "empreinte")
     auth.audit("login", login=login, ip=ip, via="empreinte")

@@ -6,6 +6,7 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -20,6 +21,8 @@ import android.os.IBinder;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.provider.Settings;
+import android.service.quicksettings.TileService;
+import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
@@ -33,7 +36,8 @@ import org.json.JSONObject;
 
 /**
  * L'appel hors de l'application : garde le micro et la page actifs, affiche la notification d'appel et, avec
- * l'autorisation « Afficher par-dessus les autres applications », une barre flottante qu'on peut déplacer.
+ * l'autorisation « Afficher par-dessus les autres applications », une barre flottante qu'on peut déplacer. Elle montre
+ * la réponse de Claude, le passage noté ou l'erreur, et se réduit en pastille pour les jeux (1.14.0).
  */
 public class CallService extends Service {
     private static final String CHANNEL = "cb-call";
@@ -42,23 +46,27 @@ public class CallService extends Service {
     private static volatile JSONObject state;
     private static volatile boolean inCall;
 
+    private static final int WIDE = 280;   // largeur de la barre, en dp : tient sur un écran de 320
+
     private final Handler ui = new Handler(Looper.getMainLooper());
-    private LinearLayout bar, row, asking;
-    private TextView title, line, question;
+    private LinearLayout root, bar, row, asking;
+    private TextView title, status, card, question;
     private Chronometer clock;
-    private ImageView mute, notes, screen;
+    private View dot;
+    private ImageView mute, notes, screen, bubble;
     private WindowManager.LayoutParams place;
-    private boolean micType, cloaked;
+    private boolean micType, cloaked, small, placedSmall;
+    private long cardN = -1, cardUntil;
 
     static boolean active() { return inCall; }
 
-    /** L'état de l'appel envoyé par la page : {on, name, muted, notes, share, t0, state, text, ask}. */
+    /** L'état de l'appel envoyé par la page : {on, name, muted, notes, share, t0, state, text, ask, card:{n,k,t}}. */
     static void update(Context c, String json) {
         try {
             JSONObject o = new JSONObject(json);
             if (!o.optBoolean("on")) { end(); return; }
             state = o;
-            inCall = true;
+            if (!inCall) { inCall = true; tile(c); }
             if (live == null) c.startForegroundService(new Intent(c, CallService.class));
             else live.refresh();
         } catch (Exception e) { /* état illisible : on garde le précédent */ }
@@ -69,7 +77,12 @@ public class CallService extends Service {
         state = null;
         Copilot.arm(false);
         CallService s = live;
-        if (s != null) { live = null; s.hide(); s.stopForeground(true); s.stopSelf(); }
+        if (s != null) { live = null; s.hide(); s.stopForeground(true); s.stopSelf(); tile(s); }
+    }
+
+    /** La tuile des réglages rapides suit l'appel. */
+    private static void tile(Context c) {
+        try { TileService.requestListeningState(c, new ComponentName(c, CopilotTile.class)); } catch (Exception e) { /* tuile non ajoutée */ }
     }
 
     /** L'application revient devant ou s'en va : la barre disparaît ou apparaît. */
@@ -78,9 +91,9 @@ public class CallService extends Service {
     /** La barre s'efface le temps d'une capture ou d'un geste : Claude ne peut ni la voir ni la toucher. */
     static void cloak(Runnable then) {
         CallService s = live;
-        if (s == null || s.bar == null) { then.run(); return; }
+        if (s == null || s.root == null) { then.run(); return; }
         s.cloaked = true;
-        s.bar.setVisibility(View.GONE);
+        s.root.setVisibility(View.GONE);
         s.ui.postDelayed(then, 140);
     }
     static void uncloak() { CallService s = live; if (s != null) { s.cloaked = false; s.paint(); } }
@@ -141,17 +154,26 @@ public class CallService extends Service {
         String ask = s.optString("ask");
         PendingIntent open = PendingIntent.getActivity(this, 20, openApp(), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         Notification.Builder b = new Notification.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_notif).setColor(0xFFC8552B)
-                .setContentTitle("Appel avec " + s.optString("name", "Claude")).setContentText(ask.isEmpty() ? s.optString("text") : ask)
+                .setContentTitle("Appel avec " + s.optString("name", "Claude")).setContentText(ask.isEmpty() ? said(s) : ask)
                 .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true).setUsesChronometer(true).setWhen(s.optLong("t0", System.currentTimeMillis()));
         if (!ask.isEmpty()) {
             b.setStyle(new Notification.BigTextStyle().bigText(ask));
             b.addAction(action("Autoriser", "allow", 21, true)).addAction(action("Refuser", "deny", 22, false));
         } else {
+            b.setStyle(new Notification.BigTextStyle().bigText(said(s)));   // sans la barre, la réponse se lit ici
             b.addAction(action(s.optBoolean("muted") ? "Rouvrir le micro" : "Couper le micro", "mute", 23, false));
             b.addAction(action(s.optBoolean("notes") ? "Fin des notes" : "Notes", "notes", 24, false));
         }
         b.addAction(action("Raccrocher", "end", 25, false));
         return b.build();
+    }
+
+    /** La dernière réponse, le dernier passage noté ou l'erreur ; sinon l'état de l'appel. */
+    private static String said(JSONObject s) {
+        JSONObject c = s.optJSONObject("card");
+        if (c == null || c.optString("t").isEmpty()) return s.optString("text");
+        String k = c.optString("k");
+        return (k.equals("note") ? "Noté : " : k.equals("me") ? "Vous : " : "") + c.optString("t");
     }
 
     private Intent openApp() {
@@ -177,11 +199,12 @@ public class CallService extends Service {
         ImageView v = new ImageView(this);
         v.setImageResource(icon);
         v.setContentDescription(label);
-        v.setPadding(dp(10), dp(10), dp(10), dp(10));
+        v.setPadding(dp(11), dp(11), dp(11), dp(11));
         v.setBackground(round(fill, dp(22)));
         v.setOnClickListener(x -> press(a));
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(44), dp(44));
-        p.leftMargin = dp(2);
+        p.leftMargin = dp(1);
+        p.rightMargin = dp(1);
         into.addView(v, p);
         return v;
     }
@@ -201,29 +224,95 @@ public class CallService extends Service {
         return v;
     }
 
+    private TextView small(int color, float size) {
+        TextView v = new TextView(this);
+        v.setTextColor(color);
+        v.setTextSize(size);
+        v.setSingleLine();
+        v.setEllipsize(TextUtils.TruncateAt.END);
+        return v;
+    }
+
+    /** Un bloc de texte sous les boutons, à la largeur de la barre. */
+    private TextView block(int lines) {
+        TextView v = new TextView(this);
+        v.setTextColor(0xFFF4EBE4);
+        v.setTextSize(13);
+        v.setMaxLines(lines);
+        v.setEllipsize(TextUtils.TruncateAt.END);
+        v.setPadding(dp(12), dp(8), dp(12), dp(8));
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(WIDE), LinearLayout.LayoutParams.WRAP_CONTENT);
+        p.topMargin = dp(6);
+        bar.addView(v, p);
+        return v;
+    }
+
+    /** Déplacer à la main ; un simple appui fait tap. */
+    private void draggable(View handle, Runnable tap) {
+        handle.setOnTouchListener(new View.OnTouchListener() {
+            float sx, sy;
+            int ox, oy;
+            boolean moved;
+            @Override public boolean onTouch(View v, MotionEvent e) {
+                if (e.getActionMasked() == MotionEvent.ACTION_DOWN) { sx = e.getRawX(); sy = e.getRawY(); ox = place.x; oy = place.y; moved = false; return true; }
+                if (e.getActionMasked() == MotionEvent.ACTION_MOVE) {
+                    if (!moved && Math.hypot(e.getRawX() - sx, e.getRawY() - sy) < dp(8)) return true;
+                    moved = true;
+                    place.x = ox + Math.round(e.getRawX() - sx);
+                    place.y = Math.max(0, oy + Math.round(e.getRawY() - sy));
+                    if (root != null) getSystemService(WindowManager.class).updateViewLayout(root, place);
+                    return true;
+                }
+                if (e.getActionMasked() == MotionEvent.ACTION_UP) {
+                    if (!moved && tap != null) { v.performClick(); tap.run(); }
+                    else getSharedPreferences("cb", MODE_PRIVATE).edit().putInt(small ? "bub_x" : "bar_x", place.x).putInt(small ? "bub_y" : "bar_y", place.y).apply();
+                }
+                return true;
+            }
+        });
+    }
+
     private void build() {
+        SharedPreferences sp = getSharedPreferences("cb", MODE_PRIVATE);
+        small = sp.getBoolean("bar_min", false);
+        root = new LinearLayout(this);
+
         bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.VERTICAL);
+        bar.setGravity(Gravity.CENTER_HORIZONTAL);
         bar.setBackground(round(0xF21F1612, dp(26)));
-        bar.setPadding(dp(6), dp(6), dp(6), dp(6));
+        bar.setPadding(dp(6), dp(4), dp(6), dp(6));
+        root.addView(bar);
 
-        row = new LinearLayout(this);
-        row.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout head = new LinearLayout(this);
+        head.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout who = new LinearLayout(this);
-        who.setOrientation(LinearLayout.VERTICAL);
-        who.setPadding(dp(10), 0, dp(6), 0);
-        title = new TextView(this);
-        title.setTextColor(0xFFF4EBE4);
-        title.setTextSize(13);
-        title.setMaxWidth(dp(86));
-        title.setSingleLine();
+        who.setGravity(Gravity.CENTER_VERTICAL);
+        who.setPadding(dp(12), 0, 0, 0);
+        dot = new View(this);
+        who.addView(dot, new LinearLayout.LayoutParams(dp(9), dp(9)));
+        title = small(0xFFF4EBE4, 13);
+        title.setMaxWidth(dp(92));
+        title.setPadding(dp(8), 0, dp(8), 0);
+        who.addView(title);
+        status = small(0xFFB9A89E, 12);
+        who.addView(status, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
         clock = new Chronometer(this);
         clock.setTextColor(0xFFB9A89E);
         clock.setTextSize(12);
-        line = title;
-        who.addView(title);
+        clock.setPadding(dp(6), 0, dp(4), 0);
         who.addView(clock);
-        row.addView(who);
+        head.addView(who, new LinearLayout.LayoutParams(0, dp(36), 1));
+        ImageView fold = new ImageView(this);
+        fold.setImageResource(R.drawable.ic_cb_min);
+        fold.setContentDescription("Réduire en pastille");
+        fold.setPadding(dp(8), dp(8), dp(8), dp(8));
+        fold.setOnClickListener(x -> fold(true));
+        head.addView(fold, new LinearLayout.LayoutParams(dp(36), dp(36)));
+        bar.addView(head, new LinearLayout.LayoutParams(dp(WIDE), LinearLayout.LayoutParams.WRAP_CONTENT));
+        draggable(who, null);   // on déplace la barre par son en-tête
+
+        row = new LinearLayout(this);
         mute = button(row, R.drawable.ic_cb_mic, "Couper le micro", 0x00000000, "mute");
         notes = button(row, R.drawable.ic_cb_note, "Mode Notes", 0x00000000, "notes");
         button(row, R.drawable.ic_cb_shot, "Capture d'écran", 0x00000000, "shot");
@@ -232,40 +321,40 @@ public class CallService extends Service {
         button(row, R.drawable.ic_cb_end, "Raccrocher", 0xFFC8492F, "end");
         bar.addView(row);
 
-        question = new TextView(this);
-        question.setTextColor(0xFFF4EBE4);
-        question.setTextSize(13);
-        question.setMaxLines(4);
-        question.setMaxWidth(dp(330));
-        question.setPadding(dp(12), dp(8), dp(12), dp(8));
-        bar.addView(question);
+        card = block(6);
+        card.setBackground(round(0xFF33251E, dp(16)));
+        card.setOnClickListener(x -> { cardUntil = 0; paint(); });
+        question = block(4);
         asking = new LinearLayout(this);
         word("Refuser", 0xFF4A3A32, "deny");
         word("Autoriser", 0xFF4F7A4A, "allow");
-        bar.addView(asking);
+        bar.addView(asking, new LinearLayout.LayoutParams(dp(WIDE), LinearLayout.LayoutParams.WRAP_CONTENT));
 
-        SharedPreferences sp = getSharedPreferences("cb", MODE_PRIVATE);
+        bubble = new ImageView(this);
+        bubble.setContentDescription("Copilote : ouvrir la barre");
+        bubble.setPadding(dp(14), dp(14), dp(14), dp(14));
+        root.addView(bubble, new LinearLayout.LayoutParams(dp(52), dp(52)));
+        draggable(bubble, () -> fold(false));
+
         place = new WindowManager.LayoutParams(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT);
-        place.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
-        place.x = sp.getInt("bar_x", 0);
-        place.y = sp.getInt("bar_y", dp(40));
-        who.setOnTouchListener(new View.OnTouchListener() {   // on déplace la barre par le nom
-            float sx, sy;
-            int ox, oy;
-            @Override public boolean onTouch(View v, MotionEvent e) {
-                if (e.getActionMasked() == MotionEvent.ACTION_DOWN) { sx = e.getRawX(); sy = e.getRawY(); ox = place.x; oy = place.y; return true; }
-                if (e.getActionMasked() == MotionEvent.ACTION_MOVE) {
-                    place.x = ox + Math.round(e.getRawX() - sx);
-                    place.y = Math.max(0, oy + Math.round(e.getRawY() - sy));
-                    if (bar != null) getSystemService(WindowManager.class).updateViewLayout(bar, place);
-                    return true;
-                }
-                if (e.getActionMasked() == MotionEvent.ACTION_UP) sp.edit().putInt("bar_x", place.x).putInt("bar_y", place.y).apply();
-                return true;
-            }
-        });
-        getSystemService(WindowManager.class).addView(bar, place);
+        seat(false);
+        getSystemService(WindowManager.class).addView(root, place);
+    }
+
+    /** La barre et la pastille ont chacune leur place. */
+    private void seat(boolean mini) {
+        SharedPreferences sp = getSharedPreferences("cb", MODE_PRIVATE);
+        placedSmall = mini;
+        place.gravity = Gravity.TOP | (mini ? Gravity.START : Gravity.CENTER_HORIZONTAL);
+        place.x = sp.getInt(mini ? "bub_x" : "bar_x", mini ? dp(8) : 0);
+        place.y = sp.getInt(mini ? "bub_y" : "bar_y", dp(mini ? 140 : 40));
+    }
+
+    private void fold(boolean mini) {
+        small = mini;
+        getSharedPreferences("cb", MODE_PRIVATE).edit().putBoolean("bar_min", mini).apply();
+        paint();
     }
 
     private void paint() {
@@ -273,19 +362,45 @@ public class CallService extends Service {
             JSONObject s = state;
             if (s == null || WatchService.appVisible || !Settings.canDrawOverlays(this)) { hide(); return; }
             try {
-                if (bar == null) build();
-            } catch (Exception e) { bar = null; return; }
-            bar.setVisibility(cloaked ? View.GONE : View.VISIBLE);
-            line.setText(s.optBoolean("notes") ? "Notes" : s.optString("name", "Claude"));
+                if (root == null) build();
+            } catch (Exception e) { root = null; return; }
+            root.setVisibility(cloaked ? View.GONE : View.VISIBLE);
+            String ask = s.optString("ask");
+            boolean mini = small && ask.isEmpty();   // une demande d'accord rouvre la barre
+            if (mini != placedSmall) { seat(mini); getSystemService(WindowManager.class).updateViewLayout(root, place); }
+            bar.setVisibility(mini ? View.GONE : View.VISIBLE);
+            bubble.setVisibility(mini ? View.VISIBLE : View.GONE);
+
+            boolean muted = s.optBoolean("muted");
+            String mood = s.optString("state");
+            int tint = muted ? 0xFFF08A74 : mood.equals("speak") ? 0xFFF6B27F : mood.equals("think") || mood.equals("work") ? 0xFFE8B25A : 0xFF99AB7B;
+            dot.setBackground(round(tint, dp(5)));
+            GradientDrawable halo = round(0xF21F1612, dp(26));
+            halo.setStroke(dp(3), tint);
+            bubble.setBackground(halo);
+            bubble.setImageResource(muted ? R.drawable.ic_cb_mic_off : s.optBoolean("notes") ? R.drawable.ic_cb_note : R.drawable.ic_cb_mic);
+
+            title.setText(s.optBoolean("notes") ? "Notes" : s.optString("name", "Claude"));
+            status.setText(s.optString("text"));
             clock.setBase(SystemClock.elapsedRealtime() - Math.max(0, System.currentTimeMillis() - s.optLong("t0", System.currentTimeMillis())));
             clock.start();
-            boolean muted = s.optBoolean("muted");
             mute.setImageResource(muted ? R.drawable.ic_cb_mic_off : R.drawable.ic_cb_mic);
             mute.setContentDescription(muted ? "Rouvrir le micro" : "Couper le micro");
             mute.setBackground(round(muted ? 0xFF5A2A20 : 0x00000000, dp(22)));
             notes.setBackground(round(s.optBoolean("notes") ? 0xFF6B5347 : 0x00000000, dp(22)));
             screen.setBackground(round(s.optBoolean("share") ? 0xFF6B5347 : 0x00000000, dp(22)));
-            String ask = s.optString("ask");
+
+            JSONObject c = s.optJSONObject("card");
+            long now = SystemClock.elapsedRealtime();
+            if (c != null && c.optLong("n") != cardN) {
+                cardN = c.optLong("n");
+                long stay = c.optString("k").equals("reply") ? Math.min(45000, 8000 + c.optString("t").length() * 70L) : 7000;
+                cardUntil = now + stay;
+                card.setText(said(s));
+                card.setTextColor(c.optString("k").equals("err") ? 0xFFF7B4A4 : 0xFFF4EBE4);
+                ui.postDelayed(this::paint, stay + 50);
+            }
+            card.setVisibility(now < cardUntil && ask.isEmpty() ? View.VISIBLE : View.GONE);
             question.setText(ask);
             question.setVisibility(ask.isEmpty() ? View.GONE : View.VISIBLE);
             asking.setVisibility(ask.isEmpty() ? View.GONE : View.VISIBLE);
@@ -293,9 +408,10 @@ public class CallService extends Service {
     }
 
     private void hide() {
-        if (bar == null) return;
-        try { getSystemService(WindowManager.class).removeView(bar); } catch (Exception e) { /* déjà retirée */ }
-        bar = null;
+        if (root == null) return;
+        try { getSystemService(WindowManager.class).removeView(root); } catch (Exception e) { /* déjà retirée */ }
+        root = null;
+        cardN = -1;
     }
 
     @Override public void onTaskRemoved(Intent i) { end(); }

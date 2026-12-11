@@ -20,18 +20,18 @@
 
 > Independent project, not affiliated with Anthropic. "Claude" and "Claude Code" are Anthropic trademarks. ClaudyBot drives the official `claude` tool already installed and signed in on your PC; it bypasses no limit. The app is available in English, French and Spanish. Screenshots show sample data.
 
-## New in 2.26
+## New in 2.28
 
-Talk to Claude while showing it your screen, dictate notes, mark up screenshots, and let it act when you decide.
+Write now, send later; keep cards and passwords in a vault; take the copilot out of the app.
 
-<table><tr><td width="260" valign="top"><img src="docs/media/tel-notes.webp" alt="Notes mode: dictation tidied up, the image tied to the passage." width="240"></td><td valign="top">
+<table><tr><td width="260" valign="top"><img src="docs/media/tel-partout.webp" alt="The copilot bar on top of another app, with Claude’s reply (French interface)." width="240"></td><td valign="top">
 <ul>
-<li><b>Copilot during calls</b>: Share your screen: each sentence goes with a screenshot. Lend your PC or phone with your PIN; it is returned when you hang up.</li>
-<li><b>Notes mode</b>: Dictate and Claude tidies each passage. Screenshots stay tied to the moment, and nothing is sent until you say so.</li>
-<li><b>Marked-up screenshots</b>: Shapes, arrows, text, step numbers, blur, crop, as in ShareX. Claude also gets a description of your marks.</li>
-<li><b>A call bar everywhere</b>: Mic, notes, screenshot, screen and hang up stay on top of other apps, on Windows and Android.</li>
-<li><b>Sparkle button</b>: Your request rewritten more clearly, with your original text one tap away.</li>
-<li><b>Windows app</b>: A title bar in ClaudyBot colours.</li>
+<li><b>Copilot everywhere</b>: During a call, “Continue outside ClaudyBot”: talk, take notes and screenshots from a website, a game or another project.</li>
+<li><b>Send later</b>: Long-press “Send”: after the current reply, when your quota resets, or at a time you pick.</li>
+<li><b>Quota reached, nothing lost</b>: The PC keeps the message and sends it by itself. Until it has gone, you can edit or delete it.</li>
+<li><b>Personal vault</b>: Logins, payment cards, addresses, IBAN, Wi-Fi and notes, encrypted on the PC and never sent to Claude.</li>
+<li><b>Draw on an image</b>: Tap an attached image and mark it up: it replaces the original in the conversation.</li>
+<li><b>Share a project</b>: Send the GitHub link or invite named accounts, with your PIN.</li>
 </ul>
 </td></tr></table>
 
@@ -47,11 +47,15 @@ The same interface on phone and desktop: the running turn, your conversations, y
 <tr><td width="240" valign="top"><img src="docs/media/tel-conversation.webp" alt="Pick up a conversation" width="220"></td><td valign="top">
 <h3>Pick up a conversation</h3><p>The same conversations as in Claude Code, streamed live.</p><ul><li>Thinking, commands and files folded into one line.</li><li>Per-turn diff: accept, undo, comment a line.</li><li>Fork, resume, plan mode, Stop button.</li><li>Maps, tables, HTML and SVG previews, downloadable files.</li></ul></td></tr>
 <tr><td width="240" valign="top"><img src="docs/media/tel-appel.webp" alt="Call, show, let it act" width="220"></td><td valign="top">
-<h3>Call, show, let it act</h3><p>Talk to Claude while it works, and show it what you see.</p><ul><li>Shared screen, marked-up screenshots or photo.</li><li>Notes mode by voice (French commands: « mode notes », « fin des notes »), or with one tap.</li><li>PC or phone lent with your PIN for a limited time; every gesture is asked, unless you choose free mode.</li><li>Hanging up returns everything.</li></ul></td></tr>
+<h3>Call, show, let it act</h3><p>Talk to Claude while it works, and show it what you see.</p><ul><li>Shared screen, marked-up screenshots or photo, inside ClaudyBot or on top of your apps.</li><li>Notes mode by voice (French commands: « mode notes », « fin des notes »), or with one tap.</li><li>PC or phone lent with your PIN for a limited time; every gesture is asked, unless you choose free mode.</li><li>Hanging up returns everything.</li></ul></td></tr>
 <tr><td width="240" valign="top"><img src="docs/media/tel-editeur.webp" alt="Mark up a screenshot" width="220"></td><td valign="top">
 <h3>Mark up a screenshot</h3><p>Circle, point, blur before sending.</p><ul><li>Button, “+” menu or /capture.</li><li>Password and banking windows are blacked out by the Windows and Android apps.</li><li>A description of your marks goes with the image.</li></ul></td></tr>
 <tr><td width="240" valign="top"><img src="docs/media/tel-permission.webp" alt="Allow, or deny" width="220"></td><td valign="top">
 <h3>Allow, or deny</h3><p>Each sensitive action asks you first, showing the exact command.</p><ul><li>Allow, deny, “Always” for one precise rule, or allow everything outside the red list.</li><li>Buttons in the Android notification (Android 12 and up).</li><li>One policy per agent: always ask, read-only, autonomous.</li><li>Fingerprint unlock.</li></ul></td></tr>
+<tr><td width="240" valign="top"><img src="docs/media/tel-coffre.webp" alt="Keep your private details" width="220"></td><td valign="top">
+<h3>Keep your private details</h3><p>One screen with everything, a “+” and templates.</p><ul><li>Payment card with billing address, identity, IBAN, logins, Wi-Fi, note.</li><li>Any name you like; copy field by field.</li><li>Reading a secret again takes your PIN or fingerprint.</li></ul></td></tr>
+<tr><td width="240" valign="top"><img src="docs/media/tel-plustard.webp" alt="Write now, send later" width="220"></td><td valign="top">
+<h3>Write now, send later</h3><p>The PC sends it for you, with the app closed.</p><ul><li>After the current reply, when the quota is back, or at a chosen time.</li><li>Every queued message can be edited or deleted.</li><li>After a stop or an error, it stays paused.</li></ul></td></tr>
 <tr><td width="240" valign="top"><img src="docs/media/tel-limites.webp" alt="Watch your limits" width="220"></td><td valign="top">
 <h3>Watch your limits</h3><p>5-hour session, week and Opus, like the /usage command.</p><ul><li>Exact model version, or Auto, which steps down when the quota runs low.</li><li>Spending by project, agent and routine.</li><li>“Resume on its own” when the limit resets.</li></ul></td></tr>
 <tr><td width="240" valign="top"><img src="docs/media/tel-comptes.webp" alt="Several Claude accounts" width="220"></td><td valign="top">
@@ -147,11 +151,13 @@ ClaudyBot runs commands on your machines, so it is built to stay closed.
 
 ## Questions
 
+<details><summary><b>Is the vault really safe?</b></summary><p>Windows encrypts it for your user session, it is never sent to Claude, and showing it again takes your PIN or fingerprint. A program running under your Windows account could still decrypt it: it is not an audited password manager.</p></details>
 <details><summary><b>Do I need an API key?</b></summary><p>No. ClaudyBot runs the claude tool already signed in to your subscription on the PC. A key still works if you prefer one.</p></details>
 <details><summary><b>Where do my conversations go?</b></summary><p>They are stored on your PCs, and Claude Code sends them to Anthropic as usual. ClaudyBot adds no server in the middle. Optional features that call an outside service (maps and routes, online voices, connectors, e-mail) send it what they need.</p></details>
 <details><summary><b>Can I use it without Tailscale?</b></summary><p>On the PC itself, yes. From another device, no, on purpose: never expose this server to the Internet.</p></details>
 <details><summary><b>Where are my claude.ai artifacts?</b></summary><p>ClaudyBot picks up the ones Claude published from your PCs. It cannot read your claude.ai account’s list: add the others as a file with its link.</p></details>
 <details><summary><b>Must my PC stay on?</b></summary><p>Yes: it does the work. The phone only shows and steers it.</p></details>
+<details><summary><b>Does the copilot watch my screen all the time?</b></summary><p>Only during a call with screen sharing on: one screenshot goes with each sentence you say. The bar shows it, one button stops it, and hanging up ends everything. Recognised password and banking windows are blacked out.</p></details>
 <details><summary><b>Can Claude act on my phone without me?</b></summary><p>No. The loan is opened during a call, with your PIN, for 30 minutes at most, and ends when you hang up. The app refuses password fields, banks, password managers, system settings and ClaudyBot itself. Android first asks you to enable the “ClaudyBot Copilote” accessibility service.</p></details>
 <details><summary><b>Is there an iPhone app?</b></summary><p>No native app. The browser version should work but has not been tried on iPhone.</p></details>
 <details><summary><b>Are the limits exact?</b></summary><p>They come from the same source as /usage when Claude Code provides it. Otherwise they are computed from your logs and marked as estimates.</p></details>
@@ -159,7 +165,9 @@ ClaudyBot runs commands on your machines, so it is built to stay closed.
 
 ## Known limits
 
-- The Android call bar, screen sharing and phone control (Android 11 or later) are compiled but not yet tried on a real phone.
+- The Android call bar and screen sharing were tried on Google’s Android 14 emulator, not yet on a real phone; speech recognition was not tried there.
+- A game in exclusive full screen on Windows can hide the bar: pick borderless full screen.
+- Android may ask to “Allow restricted settings” for a sideloaded app before the accessibility service.
 - Phone notifications and the Android app’s own start-up screens are still in French.
 - The APK is not on the Play Store: it is a WebView shell, signed by the author.
 - Terminal, credential store, fingerprint and encrypted backups rely on Windows; the Linux and macOS script is minimal.

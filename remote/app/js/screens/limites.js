@@ -5,6 +5,7 @@ import { api } from "../api.js";
 import { $, $$, esc, skeleton, toast, haptic, pullToRefresh, money } from "../ui.js";
 import { icon } from "../icons.js";
 import { MODEL_META } from "./common.js";
+import { editSheet, isOpen, whenText } from "../later.js";
 
 const nf = new Intl.NumberFormat(locale());
 export const tok = (n) => (n == null ? "—" : n >= 1e6 ? (n / 1e6).toFixed(n >= 1e7 ? 0 : 1).replace(".", ",") + " M" : n >= 1e3 ? Math.round(n / 1e3) + " k" : String(n));
@@ -72,11 +73,13 @@ export async function render(root, { setBar }) {
   let queue = [];
   const paintResume = () => {
     const box = $("#lim-resume", root); if (!box) return;
-    const waiting = queue.filter((x) => x.status === "waiting" || x.status === "failed").slice(0, 8);
-    box.innerHTML = waiting.length ? `<div class="sec-head"><h2 class="sec-title">Reprises prévues</h2></div><ul class="card set-list">${waiting.map((x) => `<li class="set-item lim-res">
-      <a class="set-main" href="#/chat/${encodeURIComponent(x.session)}"><b>${esc(x.title || "Conversation")}</b><small>${x.status === "failed" ? `Échec : ${esc(x.error || "")}` : `Repart le ${dayTime(x.at)}`}</small></a>
-      ${x.status === "waiting" ? `<button type="button" class="btn small ghost" data-now="${x.id}">Maintenant</button><button type="button" class="icon-btn" data-cancel="${x.id}" aria-label="Annuler la reprise">${icon("x")}</button>` : ""}</li>`).join("")}</ul>` : "";
-    const act = async (id, what) => { haptic(8); try { queue = (await api.resumeAct(id, what)).items; toast(what === "now" ? "Reprise lancée." : "Reprise annulée."); } catch (e) { toast(e.message, { kind: "err" }); } paintResume(); };
+    const waiting = queue.filter(isOpen).slice(0, 20);
+    box.innerHTML = waiting.length ? `<div class="sec-head"><h2 class="sec-title">Messages en attente</h2></div><ul class="card set-list">${waiting.map((x) => `<li class="set-item lim-res">
+      <a class="set-main" href="${x.session ? `#/chat/${encodeURIComponent(x.session)}` : "#/conversations"}"><b>${esc(x.title || "Conversation")}</b><small>${esc(whenText(x))}</small></a>
+      <button type="button" class="btn small ghost" data-edit="${esc(x.id)}">Modifier</button><button type="button" class="btn small ghost" data-now="${esc(x.id)}">Maintenant</button><button type="button" class="icon-btn" data-cancel="${esc(x.id)}" aria-label="Supprimer ce message en attente">${icon("x")}</button></li>`).join("")}</ul>` : "";
+    const done = (items) => { if (items) { queue = items; paintResume(); } else api.queue().then((r) => { queue = r.items; paintResume(); }).catch(() => {}); };
+    const act = async (id, action) => { haptic(8); try { done((await api.queueAct(id, { action })).items); toast(action === "now" ? "Envoi demandé." : "Message supprimé."); } catch (e) { toast(e.message, { kind: "err" }); done(); } };
+    $$("[data-edit]", box).forEach((b) => (b.onclick = () => editSheet(queue.find((x) => x.id === b.dataset.edit), { onChange: done })));
     $$("[data-now]", box).forEach((b) => (b.onclick = () => act(b.dataset.now, "now")));
     $$("[data-cancel]", box).forEach((b) => (b.onclick = () => act(b.dataset.cancel, "cancel")));
   };
@@ -91,7 +94,7 @@ export async function render(root, { setBar }) {
   };
   async function load(refresh) {
     $("#lim-refresh", root).classList.add("spin");
-    try { L = await api.limits(refresh); L._t = Date.now(); paint(); api.limitsAccounts(refresh).then((r) => { accts = r.accounts; paintAccts(); }).catch(() => {}); api.resumes().then((r) => { queue = r.items; paintResume(); }).catch(() => {}); }
+    try { L = await api.limits(refresh); L._t = Date.now(); paint(); api.limitsAccounts(refresh).then((r) => { accts = r.accounts; paintAccts(); }).catch(() => {}); api.queue().then((r) => { queue = r.items; paintResume(); }).catch(() => {}); }
     catch (e) { $("#lim", root).innerHTML = `<div class="turn-err" role="alert">${icon("alert")}<span>${esc(e.message)}</span></div>`; }
     finally { $("#lim-refresh", root).classList.remove("spin"); }
   }

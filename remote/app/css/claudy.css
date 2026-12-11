@@ -169,6 +169,9 @@ html[data-sync] .topbar::after { content: ""; position: absolute; left: 0; right
 .cb-viewer.in { opacity: 1; } .cb-viewer.out { opacity: 0; }
 .cb-v-bar { display: flex; align-items: center; gap: 8px; padding: calc(8px + var(--safe-t, 0px)) 10px 8px; }
 .cb-v-bar .icon-btn { color: inherit; background: rgba(255,255,255,.08); }
+.cb-v-draw { display: inline-flex; flex: none; align-items: center; gap: 6px; min-height: 40px; padding: 0 14px; border: 0; border-radius: 20px; background: rgba(255,255,255,.16); color: inherit; font: inherit; font-weight: 600; font-size: 13.5px; cursor: pointer; }
+.cb-v-draw[hidden] { display: none; }
+.cb-v-draw svg { width: 17px; height: 17px; }
 .cb-v-title { flex: 1; min-width: 0; display: grid; } .cb-v-title b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 550; } .cb-v-title small { opacity: .65; font-size: var(--fs-xs); }
 .cb-v-stage { flex: 1; min-height: 0; position: relative; display: flex; }
 .cb-v-img { flex: 1; display: grid; place-items: center; overflow: hidden; touch-action: none; cursor: zoom-in; }

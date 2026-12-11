@@ -7,7 +7,7 @@ from remote.server import sessions
 
 # ---------------------------------------------------------------- files (read-only)
 DENY = re.compile(r"(^|[\\/])(\.env(\..*)?|\.git|node_modules|__pycache__|\.venv|id_[a-z0-9]+|.*\.(pem|key|pfx|p12|kdbx|sqlite|db)"
-                  r"|\.credentials\.json|credentials.*|secrets?\..*|.*token.*\.json)$", re.I)
+                  r"|\.credentials\.json|credentials.*|secrets?\..*|.*token.*\.json|coffre\.(bin|avant|tmp))$", re.I)
 MAX_TEXT = 400_000
 
 def safe_path(base, rel=""):
@@ -82,9 +82,35 @@ def upload_path(uid):
     fs = list(d.iterdir()) if d.is_dir() else []
     return fs[0] if fs else None
 
+def replace_upload(uid, b64):
+    """Image annotée (2.28) : elle prend la place de l'originale, qui est gardée à part pour le retour arrière."""
+    f = upload_path(uid)
+    if not f:
+        return None
+    raw = base64.b64decode(b64 or "", validate=False)
+    kind = "png" if raw[:8] == b"\x89PNG\r\n\x1a\n" else "jpg" if raw[:3] == b"\xff\xd8\xff" else None
+    if not raw or len(raw) > MAX_UPLOAD or kind != f.suffix.lower().lstrip(".").replace("jpeg", "jpg"):
+        return None   # seulement une image du même format : le nom du fichier reste vrai
+    keep = common.state("remote-uploads-orig") / uid
+    if not keep.exists():
+        keep.mkdir(parents=True)
+        (keep / f.name).write_bytes(f.read_bytes())
+    f.write_bytes(raw)
+    common.append_jsonl(common.state("changes.jsonl"), {"ts": common.iso(), "action": "image-annotee", "target": str(f), "undo": f"recopier {keep / f.name} sur ce fichier"})
+    return {"id": uid, "name": f.name, "size": len(raw)}
+
 def _gc_uploads(days=7):
     lim = time.time() - days * 86400
+    from remote.server import resume
+    for d in (common.state("remote-uploads-orig").iterdir() if common.state("remote-uploads-orig").is_dir() else []):
+        if not (uploads_dir() / d.name).exists():   # l'image n'existe plus : son original non plus
+            for f in d.iterdir():
+                f.unlink()
+            d.rmdir()
+    kept = resume.waiting_files()   # un message en attente les enverra plus tard
     for d in uploads_dir().iterdir():
+        if d.name in kept:
+            continue
         try:
             if d.stat().st_mtime < lim:
                 for f in d.iterdir():

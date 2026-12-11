@@ -62,6 +62,50 @@ Hors de chez vous, rien à changer : Tailscale relie les appareils par Internet 
 ## Sur l’ordinateur
 Le logiciel ClaudyBot ouvre l’application dans sa fenêtre et relance le serveur s’il est arrêté. Sans lui, ouvrez `http://127.0.0.1:8791`, puis Chrome ou Edge → « Installer l’application ». Le PIN est demandé comme sur le téléphone.
 
+## Le copilote partout
+
+Le copilote sert à parler à Claude pendant que vous êtes **ailleurs** : un site, un jeu, un autre projet. Il voit votre écran quand vous le partagez, note ce que vous dictez et prend des captures.
+
+1. Dans une conversation, lancez un appel, puis **Continuer hors de ClaudyBot**.
+2. La première fois sur Android, autorisez ce qui est proposé : le micro, la barre par-dessus les applications, et le service « ClaudyBot Copilote » pour voir l’écran. Chaque ligne se coche toute seule.
+3. La barre reste à l’écran : micro, notes, capture, écran, retour à ClaudyBot, raccrocher. La flèche la réduit en pastille.
+
+| Démarrer sans ouvrir ClaudyBot | |
+| --- | --- |
+| Android | tuile **Copilote** des réglages rapides, ou appui long sur l’icône : « Copilote », « Note vocale » |
+| Windows (logiciel ouvert) | **Ctrl+Alt+C** copilote, **Ctrl+Alt+N** note, ou l’icône près de l’horloge |
+
+Pendant un appel sur Windows : **Ctrl+Alt+M** coupe le micro, **Ctrl+Alt+S** fait une capture, **Ctrl+Alt+C** ramène ou réduit ClaudyBot.
+
+Quand l’écran est partagé, **une capture part avec chaque phrase** : décochez « Montrer mon écran à chaque phrase » ou touchez le bouton écran pour arrêter. Un jeu en plein écran exclusif peut cacher la barre : choisissez « plein écran fenêtré ».
+
+## Envoyer plus tard
+Écrivez le message, puis **appui long sur « Envoyer »** (sur PC : clic droit, ou Ctrl+Maj+Entrée) :
+- **Après la réponse en cours** : il part dès que Claude a terminé.
+- **Programmer l’envoi** : dans 1 h, ce soir, demain, ou à l’heure choisie.
+- **À la réinitialisation du quota** : proposé quand vous approchez de la limite ; à 100 %, le message est gardé d’office.
+
+C’est le PC qui envoie : il doit rester allumé, l’application peut être fermée. Les messages en attente sont au-dessus du champ de saisie et dans **Limites** ; touchez-en un pour le modifier, ou la croix pour le supprimer. Après un arrêt ou une erreur, il reste « En pause » jusqu’à votre « Envoyer ».
+
+## Le coffre
+Tableau → **Coffre** (ou Réglages → Coffre). Le bouton **+** propose des modèles : identifiant, carte bancaire, identité et adresse, compte bancaire (IBAN), Wi-Fi, note privée, et « clé pour les agents ». Donnez le nom que vous voulez.
+
+- Pour payer ou remplir un formulaire : ouvrez l’entrée et **copiez champ par champ**. Le presse-papiers garde la valeur jusqu’à la copie suivante.
+- Relire un secret demande le **PIN** ou l’**empreinte** ; l’accès se referme au bout de 2 minutes.
+- Les entrées personnelles sont chiffrées par Windows sur le PC que vous consultez, ne sont jamais envoyées à Claude, ne sont ni synchronisées ni sauvegardées vers l’autre PC. Un programme lancé sous votre compte Windows pourrait les déchiffrer.
+- Les **clés pour les agents** sont à part : les agents les reçoivent comme variables d’environnement, et personne ne peut les relire.
+- Sur Android, une valeur secrète copiée reste masquée dans la bulle du presse-papiers (elle reste collable).
+
+## Dessiner sur une image
+Touchez une image (avant ou après l’envoi), puis **Dessin**. En enregistrant, l’image annotée remplace l’originale dans la conversation ; « L’envoyer à Claude » la joint à votre prochain message. Claude ne revoit pas seul une image déjà lue.
+
+## Partager un projet
+**Projets → Partager**. Il faut l’outil GitHub officiel connecté sur le PC (`gh auth login`, une fois).
+- **Copier** ou **envoyer le lien** du dépôt.
+- **Inviter un compte GitHub** : l’application rappelle qui, quel dépôt et quels droits, puis demande le PIN. Sur un dépôt personnel, une personne invitée peut **lire et modifier**.
+- **Retirer** annule une invitation ou un accès.
+- Dossier pas encore sur GitHub : « Demander à Claude de le préparer » écrit la demande ; Claude montre les fichiers qui partiraient et attend votre accord.
+
 ## Modèles et limites
 - **Modèle** : Auto, famille (alias) ou version exacte (`claude-opus-5-5`…). `GET /api/models`.
 - **Limites** (`GET /api/limits`) : celles de votre compte quand Claude Code les fournit (comme `/usage`) ; sinon calculées sur vos journaux et marquées « estimé ».

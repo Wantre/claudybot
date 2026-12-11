@@ -11,6 +11,8 @@ import { createListener } from "../speech.js";
 import { addInputs, bindAddInputs, openAddMenu } from "../addmenu.js";
 import { quoteBlock } from "../quote.js";
 import { attachPolish } from "../polish.js";
+import { laterSheet } from "../later.js";
+import { item as mediaItem, openViewer, annotate } from "../media.js";
 
 export const SLASH = [
   { cmd: "/nouveau", desc: "Nouvelle conversation", local: "new" },
@@ -51,7 +53,7 @@ export function createComposer({ readOnly = false, needProject = false, onSend, 
       <label class="field"><span class="sr-only">Message pour Claude</span>
         <textarea id="msg" rows="1" placeholder="Demandez à Claude…" enterkeyhint="send" autocomplete="off"></textarea></label>
       <button type="button" class="icon-btn soft" id="mic" aria-label="Dicter" aria-pressed="false">${icon("mic")}</button>
-      <button type="submit" class="send" id="send" aria-label="Envoyer" disabled>${icon("send")}</button>
+      <button type="submit" class="send" id="send" aria-label="Envoyer" title="Envoyer (appui long : plus tard)" disabled>${icon("send")}</button>
       <button type="button" class="send callbtn" id="call" aria-label="Mode Appel : parler avec Claude" hidden>${icon("wave")}</button>
       <button type="button" class="send stop" id="stop" aria-label="Arrêter le tour" hidden>${icon("stop")}</button>
     </div>
@@ -256,11 +258,24 @@ export function createComposer({ readOnly = false, needProject = false, onSend, 
   };
   chip.onclick = () => { clipSeen = +chip.dataset.at; chip.hidden = true; try { nat.clipPaste(); } catch { toast("Collage impossible.", { kind: "err" }); } };
   ta.addEventListener("focus", lookClip);
+  /** Aperçu d'une image jointe, avec « Dessin » : l'image annotée prend sa place avant l'envoi. */
+  const seeFile = (f) => {
+    if (!f || !f.url) return;
+    openViewer([mediaItem({ url: f.url, name: f.name })], 0, { draw: async () => {
+      const out = await annotate(f.file || f.url, f.name);
+      const i = files.indexOf(f);
+      if (!out || i < 0) return;
+      URL.revokeObjectURL(f.url);
+      files[i] = { name: out.name, size: out.size, kind: "image", file: out, url: URL.createObjectURL(out) };
+      paintFiles(); valid(); keep(); haptic(8);
+    } });
+  };
   const paintFiles = () => {
     const row = $("#attach-row", c); row.hidden = !files.length;
-    row.innerHTML = files.map((f, i) => `<span class="att ${f.kind}">${f.kind === "image" ? `<img src="${f.url}" alt="${esc(f.name)}">` : icon("file")}<span class="att-n">${esc(f.name)}</span><small>${f.kind === "text" ? Math.ceil(f.size / 1024) + " Ko" : f.kind === "image" ? "image" : "fichier"}</small>
+    row.innerHTML = files.map((f, i) => `<span class="att ${f.kind}">${f.kind === "image" ? `<button type="button" class="att-see" data-see="${i}" aria-label="Voir ${esc(f.name)}"><img src="${f.url}" alt="${esc(f.name)}"></button>` : icon("file")}<span class="att-n">${esc(f.name)}</span><small>${f.kind === "text" ? Math.ceil(f.size / 1024) + " Ko" : f.kind === "image" ? "image" : "fichier"}</small>
       <button type="button" class="att-x" data-i="${i}" aria-label="Retirer ${esc(f.name)}">${icon("x")}</button></span>`).join("");
     $$(".att-x", row).forEach((b) => b.onclick = () => { const f = files.splice(+b.dataset.i, 1)[0]; f.url && URL.revokeObjectURL(f.url); paintFiles(); valid(); keep(); });
+    $$("[data-see]", row).forEach((b) => b.onclick = () => seeFile(files[+b.dataset.see]));
     requestAnimationFrame(() => row.classList.toggle("more", row.scrollWidth > row.clientWidth + 4));   // fondu : il y en a plus à droite
   };
 
@@ -341,7 +356,25 @@ export function createComposer({ readOnly = false, needProject = false, onSend, 
     sending = true;
     try { await submit(); } finally { sending = false; }
   });
-  const submit = async () => {
+  // 2.28 : appui long, clic droit ou Ctrl+Maj+Entrée sur « Envoyer » — programmer ou mettre en file
+  const openLater = () => {
+    if (readOnly || sending || send.disabled) return;
+    if (recOn) stopRec();
+    laterSheet({ running: c.classList.contains("running"), onPick: async (later) => {
+      if (sending) return;
+      sending = true;
+      try { await submit(later); } finally { sending = false; }
+    } });
+  };
+  let pressT = 0, held = false;
+  const release = () => clearTimeout(pressT);
+  send.addEventListener("pointerdown", (e) => { if (e.button) return; held = false; release(); pressT = setTimeout(() => { held = true; haptic(18); openLater(); }, 480); });
+  ["pointerup", "pointerleave", "pointercancel"].forEach((n) => send.addEventListener(n, release));
+  send.addEventListener("click", (e) => { if (held) { e.preventDefault(); e.stopPropagation(); held = false; } });
+  send.addEventListener("contextmenu", (e) => { e.preventDefault(); release(); if (!held) { openLater(); held = e.pointerType !== "mouse" && e.button !== 2; } });
+  send.addEventListener("keydown", () => { held = false; });
+  c.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.shiftKey && (e.ctrlKey || e.metaKey)) { e.preventDefault(); e.stopPropagation(); openLater(); } }, true);
+  const submit = async (later) => {
     polish?.settle();
     let text = ta.value.trim();
     const sl = SLASH.find((s) => s.local && text === s.cmd); if (sl) { ta.value = ""; return runLocal(sl.local); }
@@ -369,10 +402,10 @@ export function createComposer({ readOnly = false, needProject = false, onSend, 
     if (recOn) stopRec();
     haptic(10);
     lastSent = { text: ta.value, files: going.map((f) => ({ ...f, id: undefined })), quotes: [...quotes] };
-    const location = await here();
+    const location = later ? undefined : await here();   // un envoi différé ne garde pas une position périmée
     let mentions = mentionsOf(text); ments.clear();
     const everyone = !!group && /(^|\s)@tous(?![\p{L}\p{N}_-])/iu.test(text); mentions = mentions.filter((x) => x !== "__all");
-    onSend({ everyone: everyone || undefined, mentions: mentions.length ? mentions : undefined, message: withQuotes(text), display: withQuotes(ta.value.trim()), files: going.map((f) => ({ name: f.name, kind: f.kind, url: f.url })), model: settings.model || "auto", effort: settings.effort || undefined, boost: settings.boost || undefined, ephemeral: (needProject && eph) || undefined, agent: fixedAgent ? fixedAgent.slug : settings.agent || undefined, cwd: project && project.cwd, attachments, location });
+    onSend({ later, everyone: everyone || undefined, mentions: mentions.length ? mentions : undefined, message: withQuotes(text), display: withQuotes(ta.value.trim()), files: going.map((f) => ({ name: f.name, kind: f.kind, url: f.url, id: f.id })), model: settings.model || "auto", effort: settings.effort || undefined, boost: settings.boost || undefined, ephemeral: (needProject && eph) || undefined, agent: fixedAgent ? fixedAgent.slug : settings.agent || undefined, cwd: project && project.cwd, attachments, location });
     if (!text.startsWith("/")) { quotes.length = 0; paintQuotes(); }
     for (const f of going) { const i = files.indexOf(f); if (i >= 0) files.splice(i, 1); }
     const keepUrls = going.map((f) => f.url).filter(Boolean);   // vignettes affichées dans le fil : libérées plus tard
@@ -440,6 +473,7 @@ export function createComposer({ readOnly = false, needProject = false, onSend, 
       return true;
     },
     stopDictation: () => { if (recOn) stopRec(); },
+    addFiles: (list) => addFiles(list),
     draft: openDraft,
     /** Fermeture du fil : le dernier état du champ est gardé. */
     leave() { if (keepT) keepNow(); removeEventListener("pagehide", onHide); document.removeEventListener("visibilitychange", onHide); },
@@ -474,7 +508,7 @@ export function modelSheet(draft, after) {
     <h3 class="mini-title" id="boost-t">Mode renforcé</h3>
     <div class="boost-list" role="radiogroup" aria-labelledby="boost-t" id="boost-list"><p class="note">Vérification des comptes…</p></div>
     <h3 class="mini-title" id="eff-t">Effort de réflexion</h3>
-    <div class="seg" role="radiogroup" aria-labelledby="eff-t" id="eff"></div>
+    <div class="eff" role="radiogroup" aria-labelledby="eff-t" id="eff"></div>
     <p class="note" id="eff-note"></p>
     <button type="button" class="btn primary block" data-close>Valider</button></div>`);
   const grid = $(".model-grid", body);
@@ -509,7 +543,8 @@ export function modelSheet(draft, after) {
       <p class="route-preview mono" id="route" aria-live="polite">${draft ? "Analyse du brouillon…" : "Écrivez un message pour voir le choix du routeur."}</p>`;
     $(".auto-btn", auto).onclick = () => { haptic(6); setSetting("model", m === "auto" ? "sonnet" : "auto"); paint(); };
     const ed = $("#eff", body); const dis = familyOf(m) === "haiku";
-    ed.innerHTML = [["", "Auto"], ...EFFORTS].map(([k, n]) => `<button type="button" role="radio" aria-checked="${(settings.effort || "") === k}" class="${(settings.effort || "") === k ? "on" : ""}" data-e="${k}" ${dis ? "disabled" : ""}>${n}</button>`).join("");
+    const effBtn = ([k, n], cls = "") => `<button type="button" role="radio" aria-checked="${(settings.effort || "") === k}" class="${cls} ${(settings.effort || "") === k ? "on" : ""}" data-e="${k}" ${dis ? "disabled" : ""}>${n}</button>`;
+    ed.innerHTML = `${effBtn(["", "Auto"], "eff-auto")}<div class="seg">${EFFORTS.map((x) => effBtn(x)).join("")}</div>`;
     $$("button", ed).forEach((b) => b.onclick = () => { haptic(4); setSetting("effort", b.dataset.e); paint(); });
     $("#eff-note", body).textContent = dis ? "Haiku ne prend pas de réglage d'effort." : "Plus d'effort : réponses plus réfléchies, plus lentes et plus coûteuses.";
     if (draft) api.route(draft).then((r) => { const x = $("#route", body); if (x) x.textContent = `Pour ce brouillon : ${MODEL_META[r.model]?.name || r.model} · effort ${effortName(r.effort) || r.effort}${r.class ? " · classe " + r.class : ""}`; }).catch(() => {});

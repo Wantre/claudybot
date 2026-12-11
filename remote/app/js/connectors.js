@@ -10,7 +10,8 @@ let account = null, at = 0, loading = null;
 
 export async function ensureConnectors(force = false) {
   if (!force && account && Date.now() - at < 120000) return account;
-  loading = loading || cb.connectors().then((d) => { account = d; at = Date.now() - (d.refreshing ? 115000 : 0); return d; })   // liste incomplète : relue dans 5 s.catch(() => account || { connectors: [] }).finally(() => (loading = null));
+  loading = loading || cb.connectors().then((d) => { account = d; at = Date.now() - (d.refreshing ? 115000 : 0); return d; })   // liste incomplète : relue dans 5 s
+    .catch(() => account || { connectors: [] }).finally(() => (loading = null));
   return loading;
 }
 

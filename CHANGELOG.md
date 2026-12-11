@@ -4,6 +4,40 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), ver
 
 ## [Non publié]
 
+## [2.28.0] — 2026-12-11
+Serveur 2.28.0, APK 1.14.0. (La 2.27 n'a pas été publiée : son contenu est ici.)
+
+### Ajouté
+- **Envoyer plus tard** : appui long sur « Envoyer » (clic droit ou Ctrl+Maj+Entrée sur PC) : après la réponse en cours, à la réinitialisation du quota, ou à l'heure choisie. Le PC envoie, application fermée. Chaque message en attente se modifie et se supprime, dans la conversation et dans « Limites ».
+- **Quota atteint** : le message est gardé par le PC et part tout seul ; un tour coupé par la limite est remis en file.
+- **Coffre personnel** : un écran avec tout son contenu, un « + » et des modèles (identifiant, carte bancaire, identité et adresse, IBAN, Wi-Fi, note), noms libres, copie champ par champ. Relire un secret demande le PIN ou l'empreinte.
+- **Partager un projet** (Projets → « Partager ») : envoyer le lien du dépôt GitHub, inviter des comptes précis, retirer un accès. Chaque invitation montre qui, quel dépôt et quels droits, puis demande le PIN.
+- **Dessin sur les images** : toucher une image jointe ou déjà envoyée, « Dessin », annoter : l'image annotée remplace l'originale, qui reste gardée à part sur le PC.
+- **Effort « Extra »**, et « Auto » placé au-dessus des cinq niveaux.
+- **Copilote partout** : « Continuer hors de ClaudyBot » pendant un appel. La barre suit sur vos sites, vos jeux et vos autres applications ; la réponse, le passage noté et les erreurs s'affichent à côté ; les demandes d'accord ont leurs boutons « Autoriser » et « Refuser ».
+- **Démarrer de n'importe où** : tuile des réglages rapides et raccourcis « Copilote » / « Note vocale » sur Android ; Ctrl+Alt+C, Ctrl+Alt+N et icône près de l'horloge sur Windows.
+- **Barre réductible** en pastille, pour les jeux.
+- Fiche « Copilote partout » dans les réglages : les autorisations utiles, cochées au fur et à mesure.
+
+### Changé
+- Après une capture annotée, retour à l'application ou au programme où vous étiez.
+- Logiciel Windows : la dictée utilise un modèle installé sur le PC quand il y en a un.
+- Les bulles de conversation n'affichent plus les chemins des pièces jointes.
+- La file d'attente est tenue par le PC (et non plus par l'application) : après un arrêt ou une erreur, le message reste en pause au lieu de revenir dans le champ.
+- Les clés des agents se trouvent dans le coffre, avec le nom que vous voulez ; la variable d'environnement en est déduite.
+
+### Corrigé
+- Le niveau d'effort « Max » envoyait en réalité « xhigh » (désormais « Extra ») ; « Max » envoie maintenant « max ».
+- Une ligne d'outils repliée pouvait être écrasée et laisser un grand vide.
+- La page pouvait s'endormir quand l'appel passait en arrière-plan ; recharger la page ne relance plus un appel.
+- La barre d'appel débordait sur les petits écrans.
+- Windows : au démarrage, le serveur ne réécrit plus les raccourcis qui existent déjà.
+
+### Sécurité et vie privée
+- Coffre : chiffré par Windows (DPAPI) pour votre session, jamais envoyé à Claude ni aux agents, jamais relayé vers un autre PC, jamais gardé sur le téléphone. Un programme lancé sous votre compte Windows pourrait le déchiffrer.
+- Écran partagé : une capture part avec chaque phrase dite. La case « Montrer mon écran à chaque phrase » la coupe, comme le bouton écran de la barre.
+- Corrigé : une conversation pouvait rester sur « Chargement… » jusqu'au redémarrage de l'application (PIN expiré ou PC injoignable à l'ouverture), sans que le PIN soit redemandé.
+
 ## [2.26.0] — 2026-12-11
 Serveur 2.26.0, APK 1.13.0.
 

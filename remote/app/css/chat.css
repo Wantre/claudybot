@@ -144,6 +144,7 @@ details[open] > summary .chev { transform: rotate(180deg); }
 .att.image { position: relative; padding: 0; width: 64px; height: 64px; border-radius: 14px; overflow: hidden; }
 .att.image img { width: 100%; height: 100%; border-radius: 0; }
 .att.image .att-n, .att.image small { display: none; }
+.att-see { display: block; width: 100%; height: 100%; padding: 0; border: 0; background: none; cursor: zoom-in; line-height: 0; }
 .att.image .att-x { position: absolute; top: 3px; right: 3px; width: 26px; height: 26px; border-radius: 50%; background: rgba(20, 12, 8, .72); color: #fff; }
 .attach-row.more { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 40px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 40px), transparent); }
 .palette { position: absolute; left: 0; right: 0; bottom: calc(100% + 8px); background: var(--card); border: 1px solid var(--line); border-radius: 20px; box-shadow: var(--shadow-2); padding: 6px; max-height: 330px; overflow-y: auto; animation: rise var(--t) var(--ease); }
@@ -352,10 +353,6 @@ details[open] > summary .chev { transform: rotate(180deg); }
 .dev-act { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
 
 /* Coffre */
-.vault { display: grid; gap: 12px; }
-.vault-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-.vault-it { display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: 14px; background: var(--card); }
-.vault-it > div { flex: 1; display: grid; gap: 2px; min-width: 0; } .vault-it small { opacity: .75; }
 .ask-form { display: grid; gap: 10px; } .ask-form .lbl { display: grid; gap: 6px; }
 
 /* Conversations éphémères (ambre) */
@@ -621,7 +618,12 @@ body:has(> .call) #toasts{top:calc(env(safe-area-inset-top) + 66px);bottom:auto 
 .att-th.broken, .att-one.broken { display: grid; place-items: center; cursor: default; } .att-th.broken img, .att-one.broken img { display: none; }
 .att-th.broken::after, .att-one.broken::after { content: "Image indisponible"; font-size: 10.5px; color: var(--ink-3); padding: 4px; text-align: center; }
 .att-one { max-width: min(68vw, 300px); }
-.grp-txt b { white-space: normal; }
+/* le titre garde sa ligne (il peut en prendre deux), la commande en cours passe dessous, tronquée */
+.grp-txt { flex-wrap: wrap; row-gap: 1px; }
+.grp-txt b { white-space: normal; overflow: visible; min-width: 0; max-width: 100%; }
+.grp-diff { order: 1; }
+.grp-now { order: 2; flex: 0 0 100%; }
+.grp-now:empty, .grp-diff:empty { display: none; }
 /* @agent (2.15) */
 .pal-item.pal-ag { grid-template-columns: auto auto 1fr; }
 .pal-ag-n { font-weight: 650; color: var(--ink); }
@@ -745,3 +747,31 @@ body:has(> .call.mini) #toasts { top: calc(env(safe-area-inset-top) + 122px); }
 .call-mini button[data-m="mute"][aria-pressed="true"] { background: var(--err-soft); color: var(--err); }
 .call-mini button.end { background: var(--err); color: #fff; }
 [data-motion="reduce"] .note-card li.busy .n-text { animation: none; }
+
+/* 2.27 : le copilote partout */
+.call-out { display: inline-flex; align-items: center; justify-content: center; gap: 10px; justify-self: center; align-self: center; min-height: 48px; padding: 0 22px; border: 0; border-radius: 999px; background: var(--ink); color: var(--paper); font: inherit; font-weight: 600; cursor: pointer; }
+.call-out[hidden], .call-mini button[hidden] { display: none; }
+.call-out svg { width: 20px; height: 20px; }
+@media (max-width: 440px) { .call-mini button { width: 36px; } .call.mini .call-mini { gap: 2px; } .call-mini .mini-time { padding: 0 4px 0 8px; } }
+@media (max-width: 359px) { .call-mini .mini-time { display: none; } }
+.co { display: grid; gap: 14px; }
+.co-list { list-style: none; margin: 0; padding: 0; display: grid; }
+.co-list li { display: flex; align-items: center; gap: 12px; padding: 12px 0; }
+.co-list li + li { border-top: 1px solid var(--line); }
+.co-mark { flex: none; width: 24px; height: 24px; display: grid; place-items: center; border-radius: 50%; border: 2px solid var(--line); }
+.co-list li[data-ok="true"] .co-mark { border-color: var(--ink); background: var(--ink); color: var(--paper); }
+.co-mark svg { width: 14px; height: 14px; }
+.co-main { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.co-main small { color: color-mix(in oklab, var(--ink) 65%, transparent); font-size: var(--fs-sm); line-height: 1.35; }
+.co-screen { display: flex; align-items: center; gap: 10px; min-height: 40px; cursor: pointer; }
+.co-screen input { width: 20px; height: 20px; accent-color: var(--ink); }
+/* écrans courts : le bouton « hors de ClaudyBot » ne doit pas manger le fil des échanges */
+@media (max-height: 820px) {
+  .call-mid { padding-top: 4px; gap: 4px; }
+  .call-orb { width: min(168px, 44vw, 21vh); }
+  .call-name { font-size: 1.5rem; margin: 0; }
+  .call-acts { gap: 9px; padding-top: 6px; }
+  .call-out { min-height: 42px; }
+  .call-tools { gap: 6px; }
+  .call-chip { min-height: 36px; }
+}

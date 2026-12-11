@@ -77,11 +77,13 @@ def uninstall():
     return status()
 
 def ensure():
-    """Au démarrage du serveur : crée les raccourcis une seule fois (jamais recréés si Monsieur les a retirés)."""
+    """Au démarrage du serveur : crée les raccourcis une seule fois (jamais recréés si Monsieur les a retirés).
+    Un raccourci déjà là n'est jamais écrasé : il peut appartenir à une autre installation (ou à un essai)."""
     if os.name != "nt" or common.state("pcapp.json").exists() or (common.config().get("remote", {}) or {}).get("pcapp_auto") is False:
         return
     try:
-        install()
+        f = _folders()
+        install(tuple(k for k in ("menu", "bureau") if not (f[k] / NAME).exists()))
     except Exception as e:
         common.append_jsonl(common.state("changes.jsonl"), {"ts": common.iso(), "action": "pcapp-install-failed", "error": str(e)[:200], "by": "remote.pcapp"})
 

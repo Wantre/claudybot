@@ -9,14 +9,16 @@
 // 2.19 : écoute et voix passent par speech.js (téléphone ou modèle installé sur le PC), dans la langue choisie.
 // 2.26 (Copilote) : écran partagé (chaque phrase part avec une capture), mode Notes (l'appel se réduit à une barre, le fil
 //        reste visible), captures annotées, et la même barre hors de l'application (logiciel Windows, Android).
+// 2.27 : le copilote partout : sortir de l'application, et tout voir dans la barre (réponse, note, erreur).
 import { $, $$, el, esc, haptic, toast, sheet, closeAllSheets } from "./ui.js";
 import { icon } from "./icons.js";
 import { api } from "./api.js";
 import { mascotSVG } from "./mascot.js";
 import { agentAvatar } from "./avatar.js";
 import { voiceOf, voiceSheet, callPrefs, SILENCE } from "./voice.js";
-import { createListener, createSpeaker, phrase } from "./speech.js";
-import { shareScreen, hostBar, onHost, hostLevel } from "./screen.js";
+import { createListener, createSpeaker, phrase, prepareStt } from "./speech.js";
+import { shareScreen, screenState, hostBar, onHost, hostLevel } from "./screen.js";
+import { goOut, canGoOut, showsScreen } from "./copilot.js";
 import { captureToNote } from "./capture.js";
 import { cb } from "./claudy/api.js";
 import { mountDesk } from "./screens/bureau.js";
@@ -54,6 +56,8 @@ const chunks = (t) => (t.match(/[^.!?…]+[.!?…]*/g) || [t]).reduce((a, s) => 
 
 let current = null;
 const BARS = 48;
+/** L'appel en cours, s'il y en a un. */
+export const activeCall = () => (current?.on ? current : null);
 
 export function startCall(ctx) {
   if (current) return current;
@@ -72,6 +76,7 @@ export function startCall(ctx) {
       <p class="call-queue" hidden></p>
     </div>
     <footer class="call-acts">
+      <button type="button" class="call-out" data-a="out" hidden>${icon("logout")}<span>Continuer hors de ClaudyBot</span></button>
       <div class="call-tools">
         <button type="button" class="call-chip" data-a="screen" aria-pressed="false">${icon("pc")}<span>Écran</span></button>
         <button type="button" class="call-chip" data-a="notes" aria-pressed="false">${icon("pencil")}<span>Notes</span></button>
@@ -91,6 +96,7 @@ export function startCall(ctx) {
       <button type="button" data-m="shot" aria-label="Capture d'écran">${icon("camera")}</button>
       <button type="button" data-m="screen" aria-pressed="false" aria-label="Partager l'écran">${icon("pc")}</button>
       <button type="button" data-m="notes" aria-pressed="true" aria-label="Mode Notes">${icon("pencil")}</button>
+      <button type="button" data-m="out" aria-label="Continuer hors de ClaudyBot" hidden>${icon("logout")}</button>
       <button type="button" data-m="back" aria-label="Revenir à l'écran d'appel">${icon("wave")}</button>
       <button type="button" data-m="end" class="end" aria-label="Raccrocher">${icon("hangup")}</button>
     </div></div>`);
@@ -120,17 +126,13 @@ export function startCall(ctx) {
   /** La barre hors de l'application suit l'appel. */
   function pushBar() {
     if (!S.on) return;
-    hostBar({ on: true, name, muted: S.muted, notes: S.notes, share: !!S.share, t0: S.t0, state: orb.dataset.s, text: $(".call-state", v).textContent, ask: S.ask?.text || "" });
+    hostBar({ on: true, name, muted: S.muted, notes: S.notes, share: !!S.share, t0: S.t0, state: orb.dataset.s, text: $(".call-state", v).textContent, ask: S.ask?.text || "", card: S.card || null });
   }
+  /** Ce que la barre montre dehors : réponse, passage noté, erreur. */
+  let cardN = 0;
+  const card = (k, text) => { S.card = { n: ++cardN, k, t: String(text || "").slice(0, 420) }; pushBar(); };
   let wake = null; try { navigator.wakeLock?.request("screen").then((w) => (wake = w)).catch(() => {}); } catch { /* facultatif */ }
   try { N()?.callAudio?.(true); } catch { /* facultatif */ }
-  // la barre hors de l'application demande une autorisation d'Android : proposée une fois
-  try {
-    if (N()?.callBar && !N().canOverlay() && !localStorage.getItem("cb.overlay.asked")) {
-      localStorage.setItem("cb.overlay.asked", "1");
-      toast("Pour la barre d'appel par-dessus les autres applications, autorisez ClaudyBot.", { action: "Autoriser", onAction: () => N().openOverlaySettings() });
-    }
-  } catch { /* application plus ancienne */ }
 
   // ------------------------------------------------------------ l'anneau : il suit la voix (micro réel dans l'app Android)
   const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -149,7 +151,9 @@ export function startCall(ctx) {
   raf = requestAnimationFrame(draw);
 
   // ------------------------------------------------------------ écoute
-  let lst = null, buf = "", bufT = 0;
+  let lst = null, buf = "", bufT = 0, deafYet = true;
+  // dans le logiciel Windows, on attend (3 s au plus) de savoir quel moteur écoute
+  Promise.race([prepareStt(), new Promise((r) => setTimeout(r, 3000))]).finally(() => { deafYet = false; if (S.on && !speaker.speaking) listen(); });
   // La reconnaissance coupe à chaque respiration : on rassemble, et on n'envoie qu'après une vraie pause.
   const flush = () => {
     clearTimeout(bufT); const t = buf.trim(); buf = ""; if (!t) return;
@@ -165,14 +169,14 @@ export function startCall(ctx) {
     if (!S.held) arm(settled ? 350 : undefined);   // un modèle du PC a déjà attendu la pause
   };
   const listen = () => {
-    if (!S.on || S.cfg || S.hanging || speaker.speaking || S.listening || (pref.ptt && !S.notes ? !S.held : S.muted)) return;
+    if (deafYet || !S.on || S.cfg || S.hanging || speaker.speaking || S.listening || (pref.ptt && !S.notes ? !S.held : S.muted)) return;
     const l = createListener({
       silence: SILENCE[pref.silence], auto: !pref.ptt || S.notes,
       onLevel: (v) => { S.level = v; S.levelAt = performance.now(); hostLevel(v); },
       onPartial: partial,
       onFinal: (t, o) => { if (S.on) final(t, o.settled); },
       onBusy: (b) => { S.busy = b; if (!S.on || speaker.speaking) return; if (b) setState("think", "Je transcris"); else if (orb.dataset.s === "think" && !S.working) rest(); },
-      onError: (msg, fatal) => { if (!S.on) return; if (fatal) { S.muted = true; setState("idle", msg); } else if (l.kind === "pc") toast(msg, { kind: "err" }); },
+      onError: (msg, fatal) => { if (!S.on) return; if (fatal) { S.muted = true; setState("idle", msg); card("err", msg); } else if (l.kind === "pc") { toast(msg, { kind: "err" }); card("err", msg); } },
       onEnd: () => { if (lst !== l) return; lst = null; S.listening = false; if (buf && !S.held) arm(); setTimeout(listen, 300); },
     });
     lst = l; S.listening = true;
@@ -186,9 +190,9 @@ export function startCall(ctx) {
     onIdle: () => { if (!S.on) return; if (S.hanging) return end(); rest(); listen(); },
     onError: (m) => toast(m, { kind: "err" }),
   });
-  const say = (text) => {
+  const say = (text, unseen) => {   // unseen : dit sans remplacer ce que la barre affiche
     text = String(text || "").trim(); if (!text) return;
-    line("them", text);
+    line("them", text); if (!unseen) card("reply", text);
     if (!S.voice || !S.on || S.cfg || S.notes) return;   // en notes, rien ne parle par-dessus la dictée
     deaf(); setState("speak", `${name} parle`);
     speaker.say(chunks(text), voiceOf(who.slug));
@@ -202,9 +206,10 @@ export function startCall(ctx) {
     if (CAPTURE.test(text)) { capture(); return; }
     if (S.notes) {
       if (NOTES_OFF.test(text)) { setNotes(false); return; }
-      ctx.notes.add(text); return;
+      ctx.notes.add(text); card("note", text); return;
     }
     if (NOTES_ON.test(text)) { setNotes(true); return; }
+    card("me", text);
     if (HUSH.test(text)) { hush(); rest(); listen(); return; }
     if (STOP.test(text)) { if (S.working) { ctx.cancel(); say(phrase("stop")); } else listen(); return; }
     if (S.working) {
@@ -216,7 +221,7 @@ export function startCall(ctx) {
   async function go(text) {
     let images = [];
     if (S.share) {
-      try { images = [await S.share.frame()].filter(Boolean); } catch (e) { toast(e.message || "Capture impossible.", { kind: "err" }); }
+      try { images = [await S.share.frame()].filter(Boolean); } catch (e) { toast(e.message || "Capture impossible.", { kind: "err" }); card("err", e.message || "Capture impossible."); }
       if (!S.on) return;
     }
     const ok = ctx.send(text, images);
@@ -269,14 +274,14 @@ export function startCall(ctx) {
   const stopShare = () => { const s = S.share; S.share = null; s?.stop(); paintShare(); };
   async function toggleShare() {
     haptic(10);
-    if (S.share) { stopShare(); toast("Partage d'écran arrêté."); return; }
+    if (S.share) { stopShare(); toast("Partage d'écran arrêté."); card("info", "Partage d'écran arrêté."); return; }
     try {
       const s = await shareScreen(() => { if (S.share === s) stopShare(); });
       if (!S.on) { s.stop(); return; }
-      S.share = s; paintShare(); toast("Écran partagé : chaque phrase part avec une capture.");
+      S.share = s; paintShare(); toast("Écran partagé : chaque phrase part avec une capture."); card("info", "Écran partagé : chaque phrase part avec une capture.");
     } catch (e) {
       if (e.settings) { try { N()?.openAccessibility?.(); } catch { /* application plus ancienne */ } }
-      if (e.name !== "NotAllowedError") toast(e.message || "Partage impossible.", { kind: "err" });
+      if (e.name !== "NotAllowedError") { toast(e.message || "Partage impossible.", { kind: "err" }); card("err", e.message || "Partage impossible."); }
     }
   }
   function setNotes(on) {
@@ -292,14 +297,29 @@ export function startCall(ctx) {
   async function capture() {
     if (S.capturing || !S.on) return;
     S.capturing = true; haptic(12);
-    try { await captureToNote(ctx.notes, S.share); } finally { S.capturing = false; }
+    try { if (await captureToNote(ctx.notes, S.share, (m) => card("err", m))) card("note", "Capture jointe à la note."); } finally { S.capturing = false; }
   }
   const toggleMute = () => {
     S.muted = !S.muted;
     press("mute", "mute", S.muted); v.querySelector("[data-a=mute]").classList.toggle("on", S.muted);
     if (S.muted) { deaf(); setState("idle", "Micro coupé"); } else { rest(); listen(); }
   };
-  const bar = { mute: toggleMute, shot: capture, screen: toggleShare, notes: () => setNotes(!S.notes), back: () => setNotes(false), end: () => end() };
+  // sortir de ClaudyBot : l'appel continue, la barre suit, et Claude voit ce que l'on regarde
+  const hold = () => { S.cfg = true; hush(); deaf(); setState("idle", "Réglages ouverts"); };
+  const free = () => { S.cfg = false; if (S.on) { rest(); setTimeout(listen, 400); } };
+  async function out(mode) {
+    if (!S.on || S.cfg) return false;
+    if (mode === "note") setNotes(true);
+    return goOut({ onOpen: hold, onClose: free, onGo: async () => {
+      if (!S.on) return;
+      if (S.notes) { card("info", "Mode Notes : parlez, tout est noté."); return; }
+      if (showsScreen() && !S.share && ["pc", "android"].includes(screenState())) await toggleShare();
+      else if (!S.share) card("info", "Parlez : je vous réponds ici.");
+    } });
+  }
+  v.querySelectorAll("[data-a=out], [data-m=out]").forEach((b) => (b.hidden = !canGoOut()));
+  v.querySelector("[data-a=out]").onclick = () => { haptic(12); out(); };
+  const bar = { out, mute: toggleMute, shot: capture, screen: toggleShare, notes: () => setNotes(!S.notes), back: () => setNotes(false), end: () => end() };
   v.querySelector(".call-mini").onclick = (e) => { const b = e.target.closest("button"); if (b) bar[b.dataset.m]?.(); };
   v.querySelector("[data-a=screen]").onclick = toggleShare;
   v.querySelector("[data-a=notes]").onclick = () => setNotes(!S.notes);
@@ -380,7 +400,7 @@ export function startCall(ctx) {
     v.classList.add("closing"); setTimeout(() => v.remove(), 220); current = null; haptic([8, 30, 8]);
     if (S.queue.length) toast(`${S.queue.length} consigne(s) non envoyée(s) : appel terminé.`);
   }
-  setTimeout(() => { if (S.working) setState("work", `${name} travaille`); say(phrase(S.working ? "busy" : "ready")); }, 250);
-  current = { end, capture, get on() { return S.on; } };
+  setTimeout(() => { if (S.working) setState("work", `${name} travaille`); if (!S.notes) say(phrase(S.working ? "busy" : "ready"), S.card?.k === "info"); }, 250);
+  current = { end, capture, out, get on() { return S.on; } };
   return current;
 }

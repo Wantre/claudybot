@@ -118,3 +118,17 @@ def next_reset(aid=None):
         return rej
     five = when((w.get("five_hour") or {}).get("resets_at"))
     return five if five and five > now else None
+
+
+def blocked(model="auto", aid=None):
+    """Quand le quota est plein (100 %) pour ce modèle : la date de son retour. Sinon None."""
+    data = cached(aid)
+    now = dt.datetime.now(UTC)
+    w = data.get("windows") or {}
+    keys = ["five_hour", "seven_day"] + (["seven_day_opus"] if model == "opus" else [])
+    extra = data.get("extra") or {}   # usage supplémentaire activé et pas épuisé : le forfait plein ne bloque pas
+    covered = bool(extra) and (extra.get("monthly_limit") is None or (extra.get("used_credits") or 0) < extra["monthly_limit"])
+    ends = [] if covered else [when((w.get(k) or {}).get("resets_at")) for k in keys if ((w.get(k) or {}).get("pct") or 0) >= 100]
+    ends.append(when((data.get("rejected") or {}).get("resets_at")))
+    ends = [x for x in ends if x and x > now]
+    return max(ends) if ends else None

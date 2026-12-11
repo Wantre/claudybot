@@ -16,6 +16,7 @@ import * as Inbox from "./screens/inbox.js";
 import * as Devices from "./screens/devices.js";
 import * as Logs from "./screens/logs.js";
 import * as Limites from "./screens/limites.js";
+import * as Coffre from "./screens/coffre.js";
 import * as Comptes from "./screens/comptes.js";
 import * as Stockage from "./screens/stockage.js";
 import * as Skills from "./screens/skills.js";
@@ -54,13 +55,13 @@ matchMedia("(prefers-reduced-motion: reduce)").addEventListener("change", applyP
 const ROUTES = [
   [/^$/, Home, "home"], [/^tableau$/, Home, "home"], [/^agents$/, Agents, "agents"], [/^agent\/(.+)$/, Agent, "agents"], [/^projets$/, Projects, "projets"], [/^conversations$/, Convos, "conversations"],
   [/^chat\/(.+)$/, Chat, "conversations"], [/^taches$/, Tasks, "taches"], [/^memoire$/, Memory, "memoire"],
-  [/^reglages$/, Settings, "reglages"], [/^notifications$/, Inbox, null], [/^appareils$/, Devices, "appareils"], [/^journaux$/, Logs, "journaux"], [/^limites$/, Limites, "limites"],
+  [/^coffre$/, Coffre, "coffre"], [/^reglages$/, Settings, "reglages"], [/^notifications$/, Inbox, null], [/^appareils$/, Devices, "appareils"], [/^journaux$/, Logs, "journaux"], [/^limites$/, Limites, "limites"],
   [/^comptes$/, Comptes, "comptes"], [/^stockage$/, Stockage, "stockage"], [/^skills$/, Skills, "reglages"], [/^extensions$/, Extensions, "reglages"], [/^absence$/, Absence, null], [/^voix$/, Voix, "reglages"], [/^recherche$/, Recherche, null], [/^couts$/, Couts, "limites"], [/^(?:artefacts|pages)$/, Artefacts, "artefacts"], [/^cloud$/, Cloud, "cloud"], [/^duel$/, Duel, null], [/^echanges$/, Echanges, null], [/^sante$/, Sante, "appareils"], [/^maj$/, Maj, "reglages"], [/^entre-pc$/, EntrePC, "appareils"], [/^navigateur$/, Navigateur, null], [/^bureau$/, Bureau, "reglages"], [/^importer$/, Importer, "reglages"], [/^contexte$/, Contexte, "reglages"], [/^assistant$/, Assistant, null], [/^fichiers$/, Fichiers, "projets"], [/^code$/, Code, "projets"],
 ];
 // 2.13 : le Tableau ouvre l'app (aucun écran intermédiaire) ; sur téléphone, les 5 premiers onglets forment la barre flottante.
 const TABS = [["home", "#/", "home", "Tableau"], ["agents", "#/agents", "agent", "Agents"], ["conversations", "#/conversations", "chat", "Conversations"],
   ["projets", "#/projets", "folder", "Projets"], ["taches", "#/taches", "tasks", "Tâches"], ["artefacts", "#/artefacts", "layers", "Artefacts", "desk"], ["cloud", "#/cloud", "globe", "Cloud", "desk"], ["memoire", "#/memoire", "brain", "Mémoire", "desk"],
-  ["limites", "#/limites", "gauge", "Limites", "desk"], ["comptes", "#/comptes", "key", "Comptes", "desk"], ["stockage", "#/stockage", "archive", "Stockage", "desk"], ["appareils", "#/appareils", "route", "Appareils", "desk"], ["journaux", "#/journaux", "terminal", "Journaux", "desk"], ["reglages", "#/reglages", "gear", "Réglages", "desk"]];
+  ["limites", "#/limites", "gauge", "Limites", "desk"], ["comptes", "#/comptes", "key", "Comptes", "desk"], ["stockage", "#/stockage", "archive", "Stockage", "desk"], ["coffre", "#/coffre", "lock", "Coffre", "desk"], ["appareils", "#/appareils", "route", "Appareils", "desk"], ["journaux", "#/journaux", "terminal", "Journaux", "desk"], ["reglages", "#/reglages", "gear", "Réglages", "desk"]];
 
 const app = $("#app"), view = $("#view");
 let current = null, lastDepth = 0;
@@ -123,7 +124,7 @@ async function route() {
   closeAllSheets();
   if (current && current.leave) try { current.leave(); } catch { /* ignore */ }
   $$(".tab").forEach((t) => { const on = t.dataset.tab === match.tab; t.classList.toggle("on", on); on ? t.setAttribute("aria-current", "page") : t.removeAttribute("aria-current"); });
-  const depth = match.mod === Chat || match.mod === Settings || match.mod === Inbox || match.mod === Devices || match.mod === Logs || match.mod === Limites || [Comptes, Stockage, Importer, Contexte, Assistant, Fichiers, Code, Agent].includes(match.mod) ? 1 : 0;
+  const depth = match.mod === Chat || match.mod === Settings || match.mod === Inbox || match.mod === Devices || match.mod === Logs || match.mod === Limites || match.mod === Coffre || [Comptes, Stockage, Importer, Contexte, Assistant, Fichiers, Code, Agent].includes(match.mod) ? 1 : 0;
   const screen = el(`<div class="screen${softRendering ? " soft" : ""}" data-dir="${softRendering ? "none" : depth > lastDepth ? "fwd" : depth < lastDepth ? "back" : "fade"}"></div>`);
   lastDepth = depth;
   view.replaceChildren(screen);
@@ -199,13 +200,17 @@ async function boot() {
   // L'assistant de démarrage n'interrompt plus l'ouverture : le Tableau le propose tant qu'il n'est pas terminé.
   // 2.14 : si l'écran a déjà été ouvert (lien) et qu'une feuille ou une saisie est en cours, on ne la ferme pas en redessinant.
   const busy = document.querySelector(".sheet-wrap") || (document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName));
-  if (!(routed && busy)) await route();
+  // Un écran qui échoue (PIN expiré) ne doit pas empêcher de demander le PIN juste après.
+  if (!(routed && busy)) await route().catch((e) => { unfilled = true; console.warn("[ClaudyBot] écran :", e.message); });
   setTimeout(() => app.classList.remove("launch"), 1600);
   if (r.early) confirmMe(); else watch();
   setInterval(newVersion, 60000);
   newVersion();
+  import("./speech.js").then((m) => m.prepareStt()).catch(() => {});
+  import("./copilot.js").then((m) => m.listenStarts()).catch(() => {});   // tuile, raccourci ou Ctrl+Alt+C (2.27)
 }
 
+let unfilled = false;
 /** Ouvert sur ce qui était gardé : le PC confirme (PIN redemandé s'il le faut), ou l'on reste hors ligne en réessayant. */
 async function confirmMe() {
   const r = await api.verify();
@@ -213,10 +218,11 @@ async function confirmMe() {
   if (r.offline) { set({ online: false }); setTimeout(confirmMe, 8000); return; }
   const back = !state.online;
   set({ online: true, me: r.me });
-  if (!r.me.authed) { await showLock({ initial: true }); }
+  const relocked = !r.me.authed;
+  if (relocked) { await showLock({ initial: true }); }
   await loadCommon();
   watch();
-  if (back) route();
+  if (back || (relocked && (unfilled || view.querySelector(".sk")))) { unfilled = false; route(); }   // écran resté vide derrière le verrou
 }
 
 let served = null;

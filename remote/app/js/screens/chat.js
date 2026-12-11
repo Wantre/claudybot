@@ -17,13 +17,14 @@ import { createComposer } from "./composer.js";
 import { createNotes } from "../notes.js";
 import { openContextSheet } from "./contexte.js";
 import { cb, fmtTok } from "../claudy/api.js";
-import { item, thumbHTML, openViewer, download, kindOf } from "../media.js";
+import { item, thumbHTML, openViewer, download, kindOf, annotate, setDrawHandler } from "../media.js";
 import { sessImgURL } from "../api.js";
 import { diffSheet, statHTML } from "../diffview.js";
 import { agentAvatar } from "../avatar.js";
 import { groupSheet, suggestCard, stackAvatars } from "../team.js";
 import { ensureConnectors, connectorTool, appIcon } from "../connectors.js";
 import { newCid, queueSend, unqueue } from "../outbox.js";
+import { queueRow, isOpen } from "../later.js";
 import { setupQuotes, splitQuotes, quoteCards, findQuoted } from "../quote.js";
 import { createSpeaker } from "../speech.js";
 import { sheet } from "../ui.js";
@@ -54,6 +55,9 @@ export function attachBlock(its) {
   return box;
 }
 let curSid = null;
+// ce que le serveur ajoute pour Claude (chemins des pièces jointes) : les aperçus suffisent à l'écran
+const ATT_NOTE = /(\n\n)?Pièces jointes envoyées depuis le téléphone \(lis-les avec l'outil Read\) :\n(- [^\n]*(\n|$))+/;
+const shown = (text) => String(text || "").replace(ATT_NOTE, "").trim();
 /** @Nom d'un agent connu -> pastille (dans le HTML déjà échappé du message). */
 export function mentionChips(html) {
   const ags = (state.agents || []).filter((a) => a.name).sort((a, b) => b.name.length - a.name.length);
@@ -139,6 +143,7 @@ function toolBody(name, input) {
 export async function render(root, { params, query, setBar }) {
   const isNew = params[0] === "new";
   let sid = isNew ? null : params[0]; curSid = sid;
+  if (sid) { try { localStorage.setItem("cb.last.chat", sid); } catch { /* quota */ } }   // le copilote reprend ici
   let notes = null, activeCall = null;   // mode Notes (2.26)
   let session = null, run = null, closeStream = null, live = null, turn = null, t0 = 0, readOnly = false, cwd = query.get("cwd") || null;
   root.classList.add("chat-screen");
@@ -262,13 +267,14 @@ export async function render(root, { params, query, setBar }) {
   const userMsg = (text, ts, files = []) => {
     grp = null;
     const m = el(`<div class="msg user"><div class="bubble"></div><time></time></div>`);
-    const said = splitQuotes(text);
+    const said = splitQuotes(shown(text));
     $(".bubble", m).innerHTML = mentionChips(md(said.rest));
     if (said.quotes.length) m.insertBefore(quoteCards(said.quotes, goTo), $(".bubble", m));
     if (ts) m.dataset.ts = ts; else m.dataset.ts = new Date().toISOString();
     // pièces jointes à côté de la bulle (pas dedans) : leur nom reste lisible et rien ne déborde
-    if (files.length) { const ab = attachBlock(files.map((f) => ({ name: f.name, kind: f.kind === "image" && f.url ? "image" : kindOf(f.name), url: f.url, dl: f.url }))); if (ab) m.insertBefore(ab, $(".bubble", m)); }
+    if (files.length) { const ab = attachBlock(files.map((f) => ({ name: f.name, kind: f.kind === "image" && f.url ? "image" : kindOf(f.name), url: f.url, dl: f.url, up: f.id }))); if (ab) m.insertBefore(ab, $(".bubble", m)); }
     const mr = mediaRow(text, [], VIEWABLE); if (mr) m.insertBefore(mr, $("time", m));
+    if (mr && !said.rest.trim()) $(".bubble", m).hidden = true;
     $("time", m).textContent = ts ? when(ts) : "à l'instant"; thread.append(m);
     return m;
   };
@@ -452,6 +458,7 @@ export async function render(root, { params, query, setBar }) {
         if (ev.session_id) composer.draft(draftId(ev.session_id));
         if (ev.session_id && (!sid || (forkNext && ev.session_id !== sid))) {   // nouvelle conversation, ou copie qui prend la suite
           const copy = !!sid; sid = ev.session_id; curSid = sid; history.replaceState(null, "", `#/chat/${encodeURIComponent(sid)}`);
+          try { localStorage.setItem("cb.last.chat", sid); } catch { /* quota */ }
           if (copy) toast("Vous êtes dans la copie.");
           notes?.open();
           if (convStyle) setFlags(sid, { style: convStyle }).catch(() => {});
@@ -510,13 +517,19 @@ export async function render(root, { params, query, setBar }) {
         setTimeout(ctxRefresh, 700);
         if (ev.cancelled) t.append(el(`<p class="turn-err soft">${icon("stop")}<span>Tour arrêté.</span></p>`));
         else if (ev.is_error && ev.error) t.append(el(`<p class="turn-err" role="alert">${icon("alert")}<span>${esc(ev.error)}</span></p>`));
-        if (ev.limit && !ev.cancelled && !readOnly) resumeOffer(t, ev.session_id || sid);
+        if (ev.limit && !ev.cancelled && !readOnly) {   // le PC remet d'ordinaire le message en attente ; sinon on propose la reprise
+          const id = ev.session_id || sid;
+          setTimeout(async () => {
+            await refreshQueue();
+            if (alive && !waiting.some((x) => x.when === "quota")) resumeOffer(t, id);
+          }, 1800);
+        }
         const secs = ev.secs || Math.round((performance.now() - t0) / 1000);
         const mm = MODEL_META[foot.model] || { name: foot.model || "" };
         t.append(el(`<p class="turn-foot"><span class="mdot ${mm.cls || ""}" aria-hidden="true"></span>${esc(mm.name)}${foot.effort ? " · " + esc(effortName(foot.effort) || foot.effort) : ""} · ${secs} s${ev.cost != null ? " · " + money(ev.cost) : ""}</p>`));
         const doneRun = run; if (doneRun && cwd && !ev.cancelled) turnCard(t, doneRun);
         composer.setRunning(false); run = null; closeStream = null; turn = null; haptic(8);
-        nextHeld(!!ev.cancelled || !!ev.is_error);
+        for (const ms of [700, 2200, 5000]) setTimeout(refreshQueue, ms);   // la file avance (ou se met en pause) à la fin du tour
         ownTurn = true; setTimeout(() => syncNew({ paint: false }), 800);   // ce tour est déjà affiché : on avance seulement le compteur
         set({ runs: state.runs.filter((r) => r.session_id !== sid) });
         if (document.visibilityState === "visible" && !document.querySelector(".call")) toast(ev.is_error ? "Tour terminé avec une erreur." : "Tour terminé.");
@@ -573,28 +586,48 @@ export async function render(root, { params, query, setBar }) {
   }
 
   // messages écrits pendant un tour : ils partent à la suite, un par un
-  const held = [];
+  // ---------- messages en attente (2.28) : la file est sur le PC, elle avance même application fermée
   const heldBox = el(`<div class="held" aria-live="polite"></div>`);
-  function holdBack(b) {
-    const w = el(`<p class="held-msg">${icon("clock")}<span></span><button type="button" class="btn small ghost">Annuler</button></p>`);
-    $("span", w).textContent = "Après ce tour : " + splitQuotes(b.display || b.message).rest.slice(0, 160);
-    const item = { b, w };
-    $("button", w).onclick = () => {
-      held.splice(held.indexOf(item), 1); w.remove(); composer.addText(b.display || "");
-      if (b.attachments && b.attachments.length) toast("Les pièces jointes sont à rajouter.");
-    };
-    held.push(item); heldBox.append(w); composer.el.prepend(heldBox);
+  const mine = new Set();   // ajoutés ou vus ici : on les suit jusqu'à leur départ
+  let waiting = [], queueSig = "";
+  const ours = (x) => mine.has(x.id) || (sid ? x.session === sid : isNew && !x.session);
+  function paintQueue(items) {
+    waiting = items.filter((x) => ours(x) && isOpen(x));
+    waiting.forEach((x) => mine.add(x.id));
+    const sig = JSON.stringify(waiting.map((x) => [x.id, x.status, x.when, x.at, x.message]));
+    if (sig !== queueSig) {
+      queueSig = sig; heldBox.textContent = "";
+      waiting.forEach((x) => heldBox.append(queueRow(x, { onChange: refreshQueue, running: () => !!run })));
+    }
+    if (waiting.length && !heldBox.isConnected) composer.el.prepend(heldBox);
+    if (!waiting.length) heldBox.remove();
   }
-  /** Fin d'un tour : le suivant part ; après un arrêt ou une erreur, les textes reviennent dans le champ. */
-  function nextHeld(giveBack) {
-    if (!held.length) return;
-    if (giveBack) { takeBack(); return; }
-    const item = held.shift(); item.w.remove();
-    setTimeout(() => { if (alive) composer.resend(item.b); else composer.addText(item.b.display || ""); }, 400);
+  async function refreshQueue(items) {
+    if (!alive) return;
+    if (!Array.isArray(items)) items = (await api.queue().catch(() => null))?.items;
+    if (!alive || !items) return;
+    // un message de ce fil vient de partir : on l'affiche et on suit sa réponse
+    const gone = items.find((x) => x.status === "started" && x.run && mine.has(x.id) && !shownRuns.has(x.run) && (!sid || x.session === sid || !x.session));
+    paintQueue(items);
+    if (gone && !run && !sending && sid) {
+      shownRuns.add(gone.run); mine.delete(gone.id);
+      const last = $$(".msg.user .bubble", thread).pop()?.textContent.trim() || "";
+      if (last && last.startsWith(gone.message.trim().slice(0, 60))) return;   // déjà affiché par la synchronisation
+      userMsg(gone.message, null); stick = true; turn = null; newTurn(); typingEl = typing(); down(true);
+      attach(gone.run);
+    }
   }
-  function takeBack() {
-    composer.addText(held.map((x) => x.b.display || "").filter(Boolean).join("\n\n"));
-    held.splice(0).forEach((x) => x.w.remove());
+  /** Garde le message sur le PC : après la réponse en cours, à une heure, ou à la réinitialisation. */
+  async function queueIt(b, later) {
+    for (let i = 0; i < 60 && later.when === "turn" && sending && !run; i++) await new Promise((r) => setTimeout(r, 150));
+    try {
+      const r = await api.queueAdd({ message: b.message, session_id: sid || undefined, cwd: sid || groupInfo ? undefined : (b.cwd || cwd), group: groupInfo?.id, everyone: b.everyone, mentions: b.mentions, agent: groupInfo ? undefined : b.agent, model: b.model, effort: b.effort, boost: b.boost, ephemeral: b.ephemeral, style: convStyle || undefined, attachments: b.attachments && b.attachments.length ? b.attachments : undefined, when: later.when, at: later.at, after: run || undefined });
+      mine.add(r.item.id); haptic([8, 30, 8]);
+      await refreshQueue();   // la ligne au-dessus du champ dit quand il partira
+    } catch (e) {
+      toast(e.status === 0 ? "PC injoignable : le message n'a pas été mis en attente." : e.message, { kind: "err" });
+      composer.giveBack() ;
+    }
   }
 
   /** Carte de citation : retour au message cité. */
@@ -606,7 +639,7 @@ export async function render(root, { params, query, setBar }) {
   }
 
   function attach(runId, from = 0) {
-    run = runId; t0 = performance.now(); composer.setRunning(true);
+    run = runId; shownRuns.add(runId); t0 = performance.now(); composer.setRunning(true);
     closeStream = api.stream(runId, onEvent, { from, onState: (s) => { cs.classList.toggle("reconnecting", s === "retry"); } });
   }
 
@@ -614,7 +647,9 @@ export async function render(root, { params, query, setBar }) {
   const onOutbox = (ev) => {
     const w = thread.querySelector(`.ob-wait[data-cid="${CSS.escape(ev.detail.cid)}"]`);
     if (!w) return;
-    w.remove(); shownRuns.add(ev.detail.run); typingEl = typing(); attach(ev.detail.run);
+    w.remove();
+    if (ev.detail.queued) { refreshQueue(); return; }
+    typingEl = typing(); attach(ev.detail.run);
   };
   window.addEventListener("cb-outbox-sent", onOutbox);
 
@@ -647,7 +682,7 @@ export async function render(root, { params, query, setBar }) {
   const composer = createComposer({
     readOnly: false, needProject: isNew && !cwd && !query.get("group"), fixedAgent: agentQ, ephemeral: !!query.get("eph"), sessionId: () => sid,
     onSend: async (b) => {
-      if ((run || sending) && !b.voice) { holdBack(b); return; }
+      if (b.later || ((run || sending) && !b.voice)) { await queueIt(b, b.later || { when: "turn" }); return; }
       sendGen++; sending = true;
       const cid = newCid();
       let sentBody = null;
@@ -659,6 +694,11 @@ export async function render(root, { params, query, setBar }) {
       try {
         sentBody = { cid, group: groupInfo?.id, everyone: b.everyone, mentions: b.mentions, message: b.message, session_id: sid || undefined, cwd: sid || groupInfo ? undefined : (b.cwd || cwd), agent: groupInfo ? undefined : b.agent, model: b.model, effort: b.effort, boost: b.boost, ephemeral: b.ephemeral, voice: b.voice || undefined, fork: (forkNext && sid) ? true : undefined, style: convStyle || undefined, attachments: b.attachments && b.attachments.length ? b.attachments : undefined, location: b.location || undefined };
         const r = await api.chat(sentBody);
+        if (r.queued) {   // quota plein : le PC a gardé le message, il partira seul
+          sending = false; typingEl && typingEl.remove(); typingEl = null; um.remove(); turn && turn.remove(); turn = null;
+          mine.add(r.queued.id); haptic([8, 30, 8]);
+          await refreshQueue(); return;
+        }
         foot.model = r.model; foot.effort = r.effort; setModel(r.model);
         set({ runs: [...state.runs, { id: r.run, session_id: sid, cwd, title: session?.title || b.message.slice(0, 60) }] });
         shownRuns.add(r.run); attach(r.run); sending = false;
@@ -676,18 +716,7 @@ export async function render(root, { params, query, setBar }) {
         if (e.status === 401) toast("Session expirée : saisissez le PIN.");
       }
     },
-    onCall: async () => {
-      const { startCall } = await import("../call.js");
-      activeCall = startCall({
-        title: () => $("#title")?.textContent || "Claude",
-        who: () => (agentInfo ? { slug: agentInfo.slug, name: agentInfo.name, avatar: agentInfo.avatar || (state.agents || []).find((a) => a.slug === agentInfo.slug)?.avatar || null } : null),
-        sid: () => sid, running: () => !!run,
-        send: (text, images) => composer.sendVoice(text, images),
-        notes,
-        cancel: async () => { if (run) await api.cancel(run).catch(() => {}); },
-        hook: (fn) => { callHook = fn; },
-      });
-    },
+    onCall: openCall,
     onStop: async () => {
       if (!run) return;
       const r = await api.cancel(run).catch(() => ({ ok: false }));
@@ -700,6 +729,19 @@ export async function render(root, { params, query, setBar }) {
       if (k === "stop") composer.el.querySelector("#stop")?.click();
     },
   });
+  async function openCall() {
+    const { startCall } = await import("../call.js");
+    activeCall = startCall({
+      title: () => $("#title")?.textContent || "Claude",
+      who: () => (agentInfo ? { slug: agentInfo.slug, name: agentInfo.name, avatar: agentInfo.avatar || (state.agents || []).find((a) => a.slug === agentInfo.slug)?.avatar || null } : null),
+      sid: () => sid, running: () => !!run,
+      send: (text, images) => composer.sendVoice(text, images),
+      notes,
+      cancel: async () => { if (run) await api.cancel(run).catch(() => {}); },
+      hook: (fn) => { callHook = fn; },
+    });
+    return activeCall;
+  }
   // Mode Notes (2.26) : la carte vit au-dessus du champ, avec ou sans appel en cours.
   async function shotToNote() {
     if (activeCall?.on) return activeCall.capture();
@@ -734,7 +776,13 @@ export async function render(root, { params, query, setBar }) {
     try { const st = await cb.homeStart(agentQ.slug); cwd = st.cwd; composer.setProject({ name: agentQ.name, cwd }); }
     catch (e) { toast(`Dossier de l'agent indisponible : ${e.message}`, { kind: "err" }); }
   }
-  if (query.get("appel")) setTimeout(() => composer.el.querySelector("#call")?.click(), 450);   // « Appeler » depuis une fiche d'agent
+  // une demande d'appel ne vaut qu'une fois : recharger ou revenir en arrière ne doit pas le relancer
+  if (query.get("appel")) {
+    const rest = new URLSearchParams(query); ["appel", "dehors", "t"].forEach((k) => rest.delete(k));
+    history.replaceState(null, "", `#/chat/${sid ? encodeURIComponent(sid) : "new"}${rest.size ? "?" + rest : ""}`);
+  }
+  if (query.get("dehors")) setTimeout(async () => { const c = await openCall(); c?.out(query.get("dehors") === "note" ? "note" : ""); }, 450);   // tuile, raccourci, Ctrl+Alt+C (2.27)
+  else if (query.get("appel")) setTimeout(() => composer.el.querySelector("#call")?.click(), 450);   // « Appeler » depuis une fiche d'agent
 
   // ---------- historique
   let seen = 0, syncing = false, sendGen = 0, sending = false, ownTurn = false; const shownRuns = new Set();
@@ -748,7 +796,7 @@ export async function render(root, { params, query, setBar }) {
     }
     if (it.role === "user" && it.kind === "text") {
       if (lastUser && lastUser._ts === it.ts && !lastUser._text && lastUser._imgs?.length) {   // texte du même message, après ses images
-        const said = splitQuotes(it.text);
+        const said = splitQuotes(shown(it.text));
         lastUser._text = true; $(".bubble", lastUser).innerHTML = md(said.rest);
         if (said.quotes.length) lastUser.insertBefore(quoteCards(said.quotes, goTo), $(".bubble", lastUser));
         turn = null; return;
@@ -873,5 +921,23 @@ export async function render(root, { params, query, setBar }) {
   // boutons d'une réponse (bloc cbui « actions ») : envoyés comme un message de Monsieur
   const onCbSend = (e) => { if (typeof e.detail === "string" && e.detail.trim()) composer.sendText(e.detail); };
   window.addEventListener("cb-send", onCbSend);
-  return { leave: () => { alive = false; dropQuotes(); speaker?.stop(); takeBack(); composer.leave(); closeStream && closeStream(); clearInterval(syncTimer); document.removeEventListener("visibilitychange", onVis); window.removeEventListener("cb-send", onCbSend); window.removeEventListener("cb-outbox-sent", onOutbox); } };
+  // « Dessin » sur une image du fil : envoyée depuis l'application, elle est remplacée sur le PC ; sinon elle rejoint le message en préparation
+  const uploadOf = (it) => it.up || (String(it.q?.path || "").match(/remote-uploads[\\/]([0-9a-f]{16})[\\/][^\\/]+$/) || [])[1];
+  setDrawHandler(async (it) => {
+    const up = /\.(png|jpe?g)$/i.test(it.name) ? uploadOf(it) : null;
+    const out = await annotate(it.url, it.name, { sameType: !!up });
+    if (!out || !alive) return;
+    const attach2 = () => { composer.addFiles([out]); composer.focus(); };
+    if (!up) { attach2(); toast("Image annotée ajoutée à votre message."); return; }
+    const data = await new Promise((ok, ko) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1] || ""); r.onerror = () => ko(r.error); r.readAsDataURL(out); });
+    await api.uploadReplace(up, data);
+    const old = new URL(it.url, location.href).href, fresh = URL.createObjectURL(out);
+    try { for (const name of await caches.keys()) if (name.startsWith("cbr-media")) await (await caches.open(name)).delete(old); await fetch(old, { cache: "reload", credentials: "same-origin" }); } catch { /* blob: ou pas de cache */ }
+    $$("img", thread).forEach((img) => { if (img.src === old) img.src = fresh; });
+    it.url = fresh; haptic([8, 30, 8]);
+    toast("Image remplacée par l'image annotée.", { action: "L'envoyer à Claude", onAction: attach2, ms: 7000 });
+  });
+  const queueTimer = setInterval(() => { if (alive && waiting.length && document.visibilityState === "visible") refreshQueue(); }, 4000);
+  refreshQueue();
+  return { leave: () => { alive = false; dropQuotes(); setDrawHandler(null); speaker?.stop(); clearInterval(queueTimer); composer.leave(); closeStream && closeStream(); clearInterval(syncTimer); document.removeEventListener("visibilitychange", onVis); window.removeEventListener("cb-send", onCbSend); window.removeEventListener("cb-outbox-sent", onOutbox); } };
 }

@@ -9,7 +9,7 @@ import { agentAvatar } from "./avatar.js";
 export const SHAPES = ["blob", "drop", "star", "round", "cloud", "leaf", "hex", "heart", "squircle"];
 export const PALETTE = ["#D97757", "#E0A33A", "#7C9A3D", "#1FA58C", "#4FB3D9", "#3B82F6", "#8B5CF6", "#E05D7A", "#F2E9DD", "#6B6158"];
 export const MODEL_NAMES = { inherit: "Comme la conversation", sonnet: "Sonnet", opus: "Opus", haiku: "Haiku", fable: "Fable" };
-export const EFFORT_NAMES = { low: "Bas", medium: "Moyen", high: "Haut", xhigh: "Très haut", max: "Max" };
+export const EFFORT_NAMES = { low: "Bas", medium: "Moyen", high: "Haut", xhigh: "Extra", max: "Max" };
 const MODE_NAMES = { default: "Demande", acceptEdits: "Modifie seul", plan: "Plan (lecture)" };
 // droits de l'agent (2.20) : appliqués par le PC à chaque demande, la liste rouge reste toujours demandée
 const POLICIES = { "": "Comme les réglages", ask: "Toujours demander", read: "Lecture seule", auto: "Autonome" };

@@ -52,12 +52,28 @@ async function loadPdf() {
   return pdfjs;
 }
 
-export function openViewer(items, index = 0) {
+// 2.28 : bouton « Dessin » de l'aperçu. L'écran qui affiche les images dit quoi faire du résultat.
+let drawHandler = null;
+export const setDrawHandler = (fn) => { drawHandler = fn; };
+/** Ouvre l'éditeur d'annotation sur une image ; rend un File annoté, ou null si on annule. */
+export async function annotate(source, name, { sameType = false } = {}) {
+  const blob = typeof source === "string" ? await (await fetch(source, { credentials: "same-origin", cache: "no-store" })).blob() : source;
+  const type = sameType ? (/\.jpe?g$/i.test(name) ? "image/jpeg" : "image/png") : "";
+  const { openEditor } = await import("./shot.js");
+  const r = await openEditor(blob, { chooseZone: false, okLabel: "Enregistrer", title: "Dessiner sur l'image", type });
+  if (!r) return null;
+  const ext = r.name.endsWith(".jpg") ? "jpg" : "png";
+  const out = sameType ? name : `${String(name || "image").replace(/\.\w+$/, "")}-annotee.${ext}`.replace("-annotee-annotee", "-annotee");
+  return new File([r.blob], out, { type: r.blob.type || `image/${ext === "jpg" ? "jpeg" : "png"}` });
+}
+
+export function openViewer(items, index = 0, { draw } = {}) {
   if (!items.length) return;
   let i = Math.max(0, Math.min(items.length - 1, index)), cleanup = () => {};
   const v = el(`<div class="cb-viewer" role="dialog" aria-modal="true" aria-label="Visionneuse">
     <header class="cb-v-bar"><button type="button" class="icon-btn" data-x aria-label="Fermer">${icon("x")}</button>
       <div class="cb-v-title"><b></b><small></small></div>
+      <button type="button" class="cb-v-draw" data-draw hidden>${icon("pencil")}<span>Dessin</span></button>
       <button type="button" class="icon-btn" data-share aria-label="Partager">${icon("share")}</button>
       <button type="button" class="icon-btn" data-dl aria-label="Télécharger">${icon("download")}</button></header>
     <div class="cb-v-stage"></div>
@@ -69,6 +85,7 @@ export function openViewer(items, index = 0) {
   const go = (n) => { if (n < 0 || n >= items.length || n === i) return; i = n; haptic(4); show(); };
   $("[data-x]", v).onclick = close; $("[data-dl]", v).onclick = () => download(items[i]); $("[data-share]", v).onclick = () => share(items[i]);
   $(".prev", v).onclick = () => go(i - 1); $(".next", v).onclick = () => go(i + 1);
+  $("[data-draw]", v).onclick = () => { const it = items[i]; close(); Promise.resolve((draw || drawHandler)(it)).catch((e) => toast(e.message || "Dessin impossible.", { kind: "err" })); };
   addEventListener("keydown", key); addEventListener("hashchange", close);
   async function show() {
     cleanup(); cleanup = () => {};
@@ -76,6 +93,7 @@ export function openViewer(items, index = 0) {
     $(".cb-v-title b", v).textContent = it.name; $(".cb-v-title small", v).textContent = [items.length > 1 ? `${i + 1} / ${items.length}` : "", fmtSize(it.size)].filter(Boolean).join(" · ");
     $(".prev", v).hidden = i === 0; $(".next", v).hidden = i === items.length - 1;
     v.dataset.kind = it.kind; stage.replaceChildren();
+    $("[data-draw]", v).hidden = !(it.kind === "image" && (draw || drawHandler));
     if (it.kind === "image") cleanup = imageView(stage, it, { next: () => go(i + 1), prev: () => go(i - 1), close });
     else if (it.kind === "pdf") cleanup = await pdfView(stage, it);
     else if (it.kind === "doc") await officeView(stage, it, close);

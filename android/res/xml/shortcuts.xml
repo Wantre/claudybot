@@ -1,5 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+  <shortcut android:shortcutId="copilot" android:enabled="true" android:icon="@mipmap/ic_launcher" android:shortcutShortLabel="@string/shortcut_copilot">
+    <intent android:action="android.intent.action.VIEW" android:targetPackage="fr.wantre.claudybot" android:targetClass="fr.wantre.claudybot.Start">
+      <extra android:name="mode" android:value="copilot"/>
+    </intent>
+  </shortcut>
+  <shortcut android:shortcutId="note" android:enabled="true" android:icon="@mipmap/ic_launcher" android:shortcutShortLabel="@string/shortcut_note">
+    <intent android:action="android.intent.action.VIEW" android:targetPackage="fr.wantre.claudybot" android:targetClass="fr.wantre.claudybot.Start">
+      <extra android:name="mode" android:value="note"/>
+    </intent>
+  </shortcut>
   <shortcut android:shortcutId="server" android:enabled="true" android:icon="@mipmap/ic_launcher" android:shortcutShortLabel="@string/shortcut_server">
     <intent android:action="fr.wantre.claudybot.SETUP" android:targetPackage="fr.wantre.claudybot" android:targetClass="fr.wantre.claudybot.MainActivity"/>
   </shortcut>

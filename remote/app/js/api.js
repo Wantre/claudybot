@@ -152,6 +152,16 @@ export const Live = {
   ephSet: (minutes) => req("POST", "/api/ephemeral/settings", { body: { minutes } }),
   vaultSet: (name, value, label) => req("POST", "/api/vault", { body: { name, value, label } }),
   vaultDel: (name) => req("POST", "/api/vault/delete", { body: { name } }),
+  // 2.28 : coffre personnel, toujours sur le PC joint en direct (jamais relayé)
+  safe: () => req("GET", "/api/safe", { pc: null }),
+  safeSave: (body) => req("POST", "/api/safe/save", { body, pc: null }),
+  safeDelete: (id) => req("POST", "/api/safe/delete", { body: { id }, pc: null }),
+  safeReveal: (body) => req("POST", "/api/safe/reveal", { body, pc: null }),
+  safeLock: () => req("POST", "/api/safe/lock", { body: {}, pc: null }),
+  // 2.28 : partage d'un projet avec des comptes GitHub
+  share: (cwd) => req("GET", "/api/share", { q: { cwd }, timeout: 60000 }),
+  shareInvite: (cwd, user, pin) => req("POST", "/api/share/invite", { body: { cwd, user, pin }, timeout: 60000 }),
+  shareRemove: (cwd, user, invitation, pin) => req("POST", "/api/share/remove", { body: { cwd, user, invitation, pin }, timeout: 60000 }),
   pushSubscribe: (subscription) => req("POST", "/api/push/subscribe", { body: { subscription } }),
   pushUnsubscribe: (subscription) => req("POST", "/api/push/unsubscribe", { body: { subscription } }),
   pushTest: () => req("POST", "/api/push/test", { body: {} }),
@@ -198,6 +208,10 @@ export const Live = {
   office: (q) => req("GET", "/api/office", { q, fresh: true }),
   costs: (days) => req("GET", "/api/costs", { q: { days }, fresh: true, timeout: 60000 }),
   autoQuota: (on) => req("POST", "/api/costs", { body: { auto_quota: on } }),
+  queue: () => reqNet("GET", "/api/queue", { timeout: 12000 }),
+  uploadReplace: (id, data) => req("POST", "/api/upload/replace", { body: { id, data } }),
+  queueAdd: (b) => req("POST", "/api/queue", { body: b }),
+  queueAct: (id, b) => req("POST", `/api/queue/${id}`, { body: b }),
   resumes: () => req("GET", "/api/resume", { fresh: true }),
   resumeAdd: (b) => req("POST", "/api/resume", { body: b }),
   resumeAct: (id, action) => req("POST", `/api/resume/${id}`, { body: { action } }),
@@ -233,6 +247,20 @@ export const Live = {
 // ---------------------------------------------------------------- facade
 // Les écrans n'appellent que `api.*`. `api.demoOnly` liste ce qui n'existe pas encore côté serveur (plus rien depuis la v2.1).
 const tidy = (t) => { const s = String(t).trim(); return s.charAt(0).toUpperCase() + s.slice(1) + (/[.!?…:]$/.test(s) ? "" : "."); };
+// coffre de la démo : numéro de carte d'essai publié, rien de réel
+const F = (key, label, kind = "text", secret = false) => ({ key, label, kind, secret });
+const DEMO_SAFE = { pc: "PC de démonstration", open: false, types: [
+  { type: "login", name: "Identifiant", icon: "key", fields: [F("site", "Site web", "url"), F("username", "Nom d'utilisateur ou e-mail"), F("password", "Mot de passe", "password", true)] },
+  { type: "card", name: "Carte bancaire", icon: "card", fields: [F("holder", "Nom sur la carte"), F("number", "Numéro de carte", "number", true), F("expiry", "Expiration (MM/AA)", "month")] },
+  { type: "identity", name: "Identité et adresse", icon: "agent", fields: [F("firstname", "Prénom"), F("lastname", "Nom"), F("address", "Adresse"), F("city", "Ville")] },
+  { type: "bank", name: "Compte bancaire (IBAN)", icon: "archive", fields: [F("holder", "Titulaire"), F("iban", "IBAN", "text", true)] },
+  { type: "wifi", name: "Réseau Wi-Fi", icon: "globe", fields: [F("network", "Nom du réseau"), F("password", "Mot de passe", "password", true)] },
+  { type: "note", name: "Note privée", icon: "file", fields: [F("text", "Contenu", "multiline", true)] }],
+  items: [{ id: "d1", type: "login", name: "Boutique en ligne", hint: "", summary: "camille@example.com", filled: ["username", "password"], visible: { username: "camille@example.com" } },
+    { id: "d2", type: "card", name: "Carte du quotidien", hint: "", summary: "•••• 4242 · 12/29", filled: ["holder", "number", "expiry"], visible: { holder: "Camille Martin", expiry: "12/29" } },
+    { id: "d3", type: "identity", name: "Adresse de livraison", hint: "", summary: "Camille Martin · Lyon", filled: ["firstname", "lastname", "city"], visible: { firstname: "Camille", lastname: "Martin", city: "Lyon" } },
+    { id: "d4", type: "wifi", name: "Box du salon", hint: "", summary: "Maison-5G", filled: ["network", "password"], visible: { network: "Maison-5G" } }] };
+
 export const api = {
   mode: "demo",           // "live" | "demo"
   me: null,
@@ -281,6 +309,11 @@ export const api = {
   notifyFeed: (s, all) => (api.mode === "live" ? Live.notifyFeed(s, all) : Promise.resolve({ items: [], now: Date.now() / 1000 })),
   autostartGet: () => (api.mode === "live" ? Live.autostartGet() : Promise.resolve(null)),
   autostartSet: (on) => (api.mode === "live" ? Live.autostartSet(on) : Promise.resolve(null)),
+  share: (c) => (api.mode === "live" ? Live.share(c) : Promise.resolve({ repo: "camille/appli-atelier", url: "https://github.com/camille/appli-atelier", private: true, admin: true, people: ["marc-dev"], invitations: [] })),
+  shareInvite: (c, u, p) => (api.mode === "live" ? Live.shareInvite(c, u, p) : Promise.resolve({ login: u, invited: true })), shareRemove: (c, u, i, p) => (api.mode === "live" ? Live.shareRemove(c, u, i, p) : Promise.resolve({ ok: true })),
+  safe: () => (api.mode === "live" ? Live.safe() : Promise.resolve(DEMO_SAFE)),
+  safeSave: (b) => (api.mode === "live" ? Live.safeSave(b) : Promise.resolve({ ok: true })), safeDelete: (id) => (api.mode === "live" ? Live.safeDelete(id) : Promise.resolve({ ok: true })),
+  safeReveal: (b) => (api.mode === "live" ? Live.safeReveal(b) : Promise.resolve({ id: b.id, fields: { number: "4242 4242 4242 4242", password: "demo" } })), safeLock: () => (api.mode === "live" ? Live.safeLock() : Promise.resolve({ ok: true })),
   vaultSet: (n, v, l) => (api.mode === "live" ? Live.vaultSet(n, v, l) : Promise.resolve({ ok: true })), vaultDel: (n) => (api.mode === "live" ? Live.vaultDel(n) : Promise.resolve({ ok: true })), stream: (r, fn, o) => api.a.stream(r, fn, o),
   setupPin: (pin) => (api.mode === "live" ? Live.setupPin(pin) : Promise.resolve({ ok: true })),
   catalog: () => (api.mode === "live" ? Live.models() : Promise.resolve(DEMO_CATALOG)),
@@ -387,6 +420,10 @@ export const api = {
   office: (q) => (api.mode === "live" ? Live.office(q) : Promise.reject(new Error("démo"))),
   costs: (d) => (api.mode === "live" ? Live.costs(d) : Promise.reject(new Error("Les dépenses s'affichent une fois relié à un PC."))),
   autoQuota: (on) => (api.mode === "live" ? Live.autoQuota(on) : Promise.resolve({ auto_quota: on })),
+  queue: () => (api.mode === "live" ? Live.queue() : Promise.resolve({ items: [] })),
+  uploadReplace: (id, data) => (api.mode === "live" ? Live.uploadReplace(id, data) : Promise.resolve({})),
+  queueAdd: (b) => (api.mode === "live" ? Live.queueAdd(b) : Promise.reject(new Error("démo"))),
+  queueAct: (i, b) => (api.mode === "live" ? Live.queueAct(i, b) : Promise.resolve({ items: [] })),
   resumes: () => (api.mode === "live" ? Live.resumes() : Promise.resolve({ items: [] })),
   resumeAdd: (b) => (api.mode === "live" ? Live.resumeAdd(b) : Promise.reject(new Error("démo"))),
   resumeAct: (i, x) => (api.mode === "live" ? Live.resumeAct(i, x) : Promise.resolve({ items: [] })),

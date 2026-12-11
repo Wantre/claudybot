@@ -8,6 +8,7 @@ Garde-fous : outils servis seulement au tour en cours (jeton du tour, boucle loc
 l'accord de Monsieur sur le téléphone comme tout outil sensible ; profondeur max 3 (un agent qui en appelle un autre qui en
 appelle un autre…) ; 6 créations d'agent par tour au plus ; l'agent bloqué n'est jamais listé, appelé ni créé ;
 journal state/agent-links.jsonl + audit."""
+import unicodedata
 import pathlib, re, secrets, threading, time
 from core import common
 from remote.server import runs, agenthome, sessions, auth, logs
@@ -329,24 +330,47 @@ def secret_env():
 def _vault_idx():
     return common.load_json(common.state("agent-secrets.json"), {}) or {}
 
+def env_name(title):
+    """Nom de variable d'environnement déduit d'un nom libre ; une entrée déjà connue sous ce titre garde la sienne."""
+    idx = _vault_idx()
+    if title in idx:   # le nom exact de la variable désigne cette entrée (demande d'un agent)
+        return title
+    for k, v in idx.items():
+        if (v.get("title") or k).casefold() == title.casefold():
+            return k
+    if SECRET_NAME.match(title.upper()) and title.upper() not in idx:
+        return title.upper()
+    plain = unicodedata.normalize("NFKD", title).encode("ascii", "ignore").decode()
+    slug = re.sub(r"[^A-Z0-9]+", "_", plain.upper()).strip("_")[:40]
+    if not slug or not slug[0].isalpha():
+        slug = ("CLE_" + slug).strip("_")
+    if len(slug) < 2:
+        slug += "_CLE"
+    base, n = slug, 2
+    while slug in _vault_idx():
+        slug, n = f"{base}_{n}", n + 1
+    return slug
+
+
 def vault_store(name, value, label=None, by=None):
     """Range une valeur au coffre de Windows (jamais sur disque en clair, jamais renvoyée)."""
     from remote.server import accounts
-    name = str(name or "").strip().upper()
-    if not SECRET_NAME.match(name):
-        raise ValueError("nom invalide : majuscules, chiffres et _ (ex. ALPACA_KEY)")
+    title = str(name or "").strip()[:120]
+    if not title:
+        raise ValueError("donnez un nom")
+    name = env_name(title)
     if not isinstance(value, str) or not value or len(value) > 8000:
         raise ValueError("valeur vide ou trop longue")
     accounts.secret_set("agent-secret", name, value)
     idx = _vault_idx(); old = idx.get(name) or {}
-    idx[name] = {"by": by or old.get("by"), "ts": common.iso(), "label": (label or old.get("label") or name)[:120]}
+    idx[name] = {"by": by or old.get("by"), "ts": common.iso(), "label": (label or old.get("label") or title)[:120], "title": old.get("title") or title}
     common.save_json(common.state("agent-secrets.json"), idx)
     auth.audit("vault-set", by=by, name=name)
     return name
 
 def vault_list():
     from remote.server import accounts
-    return [{"name": k, "env": "CBR_SECRET_" + k, "label": v.get("label"), "by": v.get("by"), "ts": v.get("ts"),
+    return [{"name": k, "env": "CBR_SECRET_" + k, "title": v.get("title") or k, "label": v.get("label"), "by": v.get("by"), "ts": v.get("ts"),
              "present": bool(accounts.secret_get("agent-secret", k))} for k, v in sorted(_vault_idx().items())]
 
 def vault_delete(name):

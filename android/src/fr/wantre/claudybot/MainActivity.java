@@ -1,5 +1,8 @@
 package fr.wantre.claudybot;
 
+import android.graphics.drawable.Icon;
+import android.content.ComponentName;
+import android.app.StatusBarManager;
 import android.Manifest;
 import android.app.Activity;
 import android.content.ClipData;
@@ -33,6 +36,7 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PersistableBundle;
 import android.provider.Settings;
 import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
@@ -75,7 +79,9 @@ import java.util.concurrent.*;
  * garde celle qui répond, et liste les serveurs trouvés (via /api/devices du serveur joint).
  */
 public class MainActivity extends Activity {
-    static final String VERSION = "1.13.0";
+    static final String VERSION = "1.14.0";
+    static volatile String pendingStart;   // « copilot » ou « note », demandé par la tuile ou un raccourci
+    volatile boolean fromOutside;          // la dernière capture a été demandée depuis une autre application
     static volatile MainActivity me;   // la barre d'appel parle à la page
     Shell shell;   // copie de l'application gardée sur le téléphone (ouverture immédiate, même hors ligne)
     static final int[] PORTS = {8792, 8791};
@@ -84,7 +90,7 @@ public class MainActivity extends Activity {
     final ExecutorService pool = Executors.newFixedThreadPool(8);
     String base, lastFailUrl; long lastFailAt; volatile int scanId = 0; boolean scanning = false;
     ValueCallback<Uri[]> chooser; PermissionRequest pendingPerm; Uri cameraUri;
-    static final int REQ_FILE = 11, REQ_MIC = 12, REQ_SPEECH = 13, REQ_NOTIF = 14, REQ_LOC = 15, REQ_REC = 16;
+    static final int REQ_FILE = 11, REQ_MIC = 12, REQ_SPEECH = 13, REQ_NOTIF = 14, REQ_LOC = 15, REQ_REC = 16, REQ_ASK = 17;
     String pendingLoc;   // identifiant JS d'une position demandée pendant la question d'autorisation
     SpeechRecognizer sr; boolean srWant = false; String srLang = "fr-FR"; String pendingOpen;
     final List<String[]> attempts = new ArrayList<>();   // {adresse, résultat}
@@ -131,6 +137,8 @@ public class MainActivity extends Activity {
     /** WebView qui annonce au clavier qu'elle accepte les images (sinon : « Cette application ne permet pas de coller des images ici »). */
     class PasteWeb extends WebView {
         PasteWeb(Context context) { super(context); }
+        /** Pendant un appel, la page reste « visible » : sinon elle s'endort dès qu'on sort de ClaudyBot. */
+        @Override protected void onWindowVisibilityChanged(int v) { super.onWindowVisibilityChanged(CallService.active() ? View.VISIBLE : v); }
         @Override public InputConnection onCreateInputConnection(EditorInfo info) {
             InputConnection base = super.onCreateInputConnection(info);
             if (base == null) return null;
@@ -147,11 +155,22 @@ public class MainActivity extends Activity {
         }
     }
     class Bridge {
+        // Valeur du coffre (1.14.0) : marquée « sensible », Android masque alors son aperçu du presse-papiers.
+        @JavascriptInterface public void copySecret(String text) {
+            ui.post(() -> {
+                ClipData c = ClipData.newPlainText("ClaudyBot", text);
+                PersistableBundle x = new PersistableBundle();
+                x.putBoolean("android.content.extra.IS_SENSITIVE", true);
+                c.getDescription().setExtras(x);
+                ((ClipboardManager) getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(c);
+            });
+        }
         // ---- Copilote (1.13.0) : écran, barre d'appel, gestes pendant un prêt
         @JavascriptInterface public String screenState() { return Build.VERSION.SDK_INT < 30 ? "none" : Copilot.live != null ? "ready" : "off"; }
         @JavascriptInterface public void screenshot(String id, boolean explicit) {
             if (id == null || !id.matches("[a-zA-Z0-9-]{1,40}")) return;
             ui.post(() -> {
+                if (explicit) fromOutside = !WatchService.appVisible;
                 if (Copilot.live == null) { shotReply(id, Copilot.error("Service « ClaudyBot Copilote » coupé.")); return; }
                 if (!WatchService.appVisible) { Copilot.live.shot(o -> shotReply(id, o)); return; }
                 if (!explicit) { JSONObject o = new JSONObject(); try { o.put("skip", true); } catch (Exception e) { /* simple */ } shotReply(id, o); return; }
@@ -163,6 +182,24 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void toFront() {
             ui.post(() -> { try { startActivity(new Intent(MainActivity.this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_SINGLE_TOP)); } catch (Exception e) { /* la notification reste */ } });
         }
+        // ---- Copilote partout (1.14.0)
+        @JavascriptInterface public void leave() { ui.post(() -> moveTaskToBack(true)); }
+        @JavascriptInterface public void goBack() { ui.post(() -> { if (fromOutside) { fromOutside = false; moveTaskToBack(true); } }); }
+        @JavascriptInterface public String takeStart() { String m = pendingStart; pendingStart = null; return m == null ? "" : m; }
+        @JavascriptInterface public String copilotState() {
+            JSONObject o = new JSONObject();
+            try {
+                o.put("mic", checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED);
+                o.put("overlay", Settings.canDrawOverlays(MainActivity.this));
+                o.put("screen", screenState());
+                o.put("tile", sp.getBoolean("tile", false));
+            } catch (Exception e) { /* simple */ }
+            return o.toString();
+        }
+        @JavascriptInterface public void askMic() {
+            ui.post(() -> requestPermissions(Build.VERSION.SDK_INT >= 33 ? new String[]{Manifest.permission.RECORD_AUDIO, "android.permission.POST_NOTIFICATIONS"} : new String[]{Manifest.permission.RECORD_AUDIO}, REQ_ASK));
+        }
+        @JavascriptInterface public void addTile() { ui.post(MainActivity.this::addTile); }
         @JavascriptInterface public void openAccessibility() {
             ui.post(() -> { try { startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); } catch (Exception e) { /* ignore */ } });
         }
@@ -377,6 +414,19 @@ public class MainActivity extends Activity {
         MainActivity m = me;
         if (m == null || !a.matches("mute|notes|shot|screen|end|allow|deny")) return;
         m.ui.post(() -> { if (m.web != null) m.web.evaluateJavascript("window.__cbHost&&window.__cbHost({t:'bar',a:'" + a + "'})", null); });
+    }
+    /** Android 13 propose la tuile d'un geste ; avant, on explique. */
+    void addTile() {
+        if (Build.VERSION.SDK_INT >= 33) {
+            try {
+                getSystemService(StatusBarManager.class).requestAddTileService(new ComponentName(this, CopilotTile.class), "Copilote",
+                        Icon.createWithResource(this, R.drawable.ic_notif), getMainExecutor(), r -> {
+                            if (r == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED || r == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED) sp.edit().putBoolean("tile", true).apply();
+                        });
+                return;
+            } catch (Exception e) { /* on explique */ }
+        }
+        Toast.makeText(this, "Ouvrez les réglages rapides, touchez le crayon et glissez la tuile « Copilote ».", Toast.LENGTH_LONG).show();
     }
     void checkUpdate() { if (web != null) web.evaluateJavascript(UPD_JS, null); }
     void js(String fn, JSONObject o) { if (web != null) web.evaluateJavascript("window." + fn + "&&window." + fn + "(" + o + ")", null); }
@@ -874,6 +924,11 @@ public class MainActivity extends Activity {
             if (ok) locate(id); else locEvent(id, null, "Accès à la position refusé. Autorisez-le dans les réglages d'Android pour ClaudyBot.");
             return;
         }
+        if (code == REQ_ASK) {   // refusé pour de bon : Android ne redemandera plus, on ouvre la fiche de l'application
+            if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED && !shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO))
+                try { startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))); } catch (Exception e) { /* ignore */ }
+            return;
+        }
         if (code == REQ_REC) {
             String id = recWanted; recWanted = null;
             if (id == null) return;
@@ -927,6 +982,7 @@ public class MainActivity extends Activity {
     }
     @Override protected void onResume() {
         super.onResume(); WatchService.appVisible = true; CallService.visibility(); if (web != null) { web.onResume(); if (!CallService.active()) checkUpdate(); }
+        if (pendingStart != null && web != null) web.evaluateJavascript("window.__cbHost&&window.__cbHost({t:'start'})", null);   // sinon la page la reprend en démarrant
         // retour de l'appli Tailscale : relance la recherche si l'écran « Activez Tailscale » est affiché
         if (gate.getVisibility() == View.VISIBLE && !scanning && (hasTailnetAddress() || vpnActive()) && found.isEmpty() && sp.getString("url", null) == null) start(false);
     }

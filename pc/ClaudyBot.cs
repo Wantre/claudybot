@@ -54,7 +54,7 @@ namespace ClaudyBot
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             string forced = null;
-            bool uninstall = false, assistant = false, silent = false, far = false, auto = true, links = true;
+            bool uninstall = false, assistant = false, silent = false, far = false, auto = true, links = true, only = false;
             string journal = null;
             for (int i = 0; i < args.Length; i++)
             {
@@ -65,6 +65,7 @@ namespace ClaudyBot
                 else if (args[i] == "--remote") far = true;
                 else if (args[i] == "--no-autostart") auto = false;
                 else if (args[i] == "--no-shortcuts") links = false;
+                else if (args[i] == "--app-only") only = true;   // le serveur est déjà là : poser seulement le logiciel
                 else if (args[i] == "--log" && i + 1 < args.Length) journal = args[++i];
                 else if (args[i] == "--port" && i + 1 < args.Length) { int n; if (int.TryParse(args[++i], out n)) Setup.ForcedPort = n; }
             }
@@ -73,7 +74,7 @@ namespace ClaudyBot
             if (silent)
             {
                 Action<string> write = delegate(string line) { if (journal != null) lock (typeof(Program)) File.AppendAllText(journal, line + Environment.NewLine, Encoding.UTF8); };
-                try { Setup.Install(far, auto, links, write); }
+                try { if (only) Setup.AddApp(links, write); else Setup.Install(far, auto, links, write); }
                 catch (Exception e) { write("Échec : " + e.Message); Environment.ExitCode = 1; }
                 return;
             }
@@ -352,6 +353,15 @@ namespace ClaudyBot
             string exe = CopySelf();
             if (shortcuts) { Shortcuts(exe); Register(exe); }
             log("Terminé.");
+        }
+
+        /// <summary>Pose le logiciel à côté d'un serveur déjà installé, sans toucher à ce serveur.</summary>
+        public static void AddApp(bool shortcuts, Action<string> log)
+        {
+            if (!Installed) throw new InvalidOperationException("aucun serveur ClaudyBot dans " + Program.Root + " : faites l'installation complète");
+            string exe = CopySelf();
+            if (shortcuts) { Shortcuts(exe); Register(exe); }
+            log("Logiciel posé : " + exe);
         }
 
         static string CopySelf()
@@ -833,6 +843,10 @@ namespace ClaudyBot
         [DllImport("user32.dll")] public static extern bool SetWindowDisplayAffinity(IntPtr h, uint affinity);
         [DllImport("user32.dll")] public static extern bool RegisterHotKey(IntPtr h, int id, uint modifiers, uint key);
         [DllImport("user32.dll")] public static extern bool UnregisterHotKey(IntPtr h, int id);
+        [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+        [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr h);
+        [DllImport("user32.dll")] public static extern uint MapVirtualKey(uint code, uint type);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int ToUnicode(uint key, uint scan, byte[] state, StringBuilder to, int max, uint flags);
         [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr h, int attribute, out RECT r, int size);
         [DllImport("dwmapi.dll", EntryPoint = "DwmGetWindowAttribute")] public static extern int DwmGetWindowFlag(IntPtr h, int attribute, out int value, int size);
         [DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr h, int attribute, ref int value, int size);
@@ -1002,6 +1016,9 @@ namespace ClaudyBot
                     g.DrawLines(p, new[] { new PointF(8.5f, 4), new PointF(4, 4), new PointF(4, 16), new PointF(16, 16), new PointF(16, 11.5f) });
                     g.DrawLine(p, 10, 10, 16, 4); g.DrawLines(p, new[] { new PointF(11.5f, 4), new PointF(16, 4), new PointF(16, 8.5f) });
                     break;
+                case "min":
+                    g.DrawLines(p, new[] { new PointF(5, 8), new PointF(10, 13), new PointF(15, 8) });
+                    break;
                 case "end":
                     g.DrawBezier(p, 2.5f, 12, 6, 7, 14, 7, 17.5f, 12);
                     g.DrawLine(p, 2.5f, 12, 5, 13.8f); g.DrawLine(p, 17.5f, 12, 15, 13.8f);
@@ -1012,9 +1029,93 @@ namespace ClaudyBot
     }
 
     /// <summary>La barre de l'appel, au-dessus des autres fenêtres : elle ne prend jamais le clavier et n'apparaît pas sur les captures.</summary>
+    /// <summary>Ce que la barre montre en plus : la réponse de Claude, le passage noté, une erreur ou une demande d'accord.</summary>
+    sealed class CallCard : Form
+    {
+        public event Action<string> Pressed;
+        readonly Label text = new Label();
+        readonly Button yes = new Button(), no = new Button();
+
+        protected override bool ShowWithoutActivation { get { return true; } }
+        protected override CreateParams CreateParams
+        {
+            get { var p = base.CreateParams; p.ExStyle |= 0x08000000 | 0x80 | 0x8; return p; }
+        }
+
+        public CallCard()
+        {
+            Text = "ClaudyBot, réponse";
+            Name = "ClaudyBotCallCard";
+            FormBorderStyle = FormBorderStyle.None;
+            ShowInTaskbar = false;
+            TopMost = true;
+            StartPosition = FormStartPosition.Manual;
+            BackColor = Color.FromArgb(51, 37, 30);
+            AutoScaleMode = AutoScaleMode.None;
+            text.Name = "card-text";
+            text.AutoSize = true;
+            text.UseMnemonic = false;
+            text.Font = new Font("Segoe UI", 9.5f);
+            text.Click += delegate { Hide(); };
+            Controls.Add(text);
+            Choice(no, "Refuser", "deny", Color.FromArgb(74, 58, 50));
+            Choice(yes, "Autoriser", "allow", Color.FromArgb(79, 122, 74));
+        }
+
+        void Choice(Button b, string label, string code, Color fill)
+        {
+            b.Text = label;
+            b.Name = "card-" + code;
+            b.FlatStyle = FlatStyle.Flat;
+            b.FlatAppearance.BorderSize = 0;
+            b.BackColor = fill;
+            b.ForeColor = Color.White;
+            b.Font = text.Font;
+            b.TabStop = false;
+            b.Cursor = Cursors.Hand;
+            b.Click += delegate { if (Pressed != null) Pressed(code); };
+            Controls.Add(b);
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            int round = 2;
+            Win.DwmSetWindowAttribute(Handle, 33, ref round, 4);
+            Win.SetWindowDisplayAffinity(Handle, Win.HiddenFromCapture);
+        }
+
+        /// <summary>Met le texte à la largeur de la barre et calcule la hauteur.</summary>
+        public void Fill(string words, bool error, bool ask, int width, float scale)
+        {
+            Func<int, int> px = v => (int)Math.Round(v * scale);
+            text.MaximumSize = new Size(width - px(28), px(150));
+            text.Text = words;
+            text.ForeColor = error ? Color.FromArgb(247, 180, 164) : Color.FromArgb(244, 235, 228);
+            text.Location = new Point(px(14), px(10));
+            int h = text.PreferredHeight > px(150) ? px(150) : text.PreferredHeight;
+            h += px(20);
+            no.Visible = yes.Visible = ask;
+            if (ask)
+            {
+                int w = (width - px(36)) / 2;
+                no.SetBounds(px(14), h, w, px(32));
+                yes.SetBounds(px(22) + w, h, w, px(32));
+                h += px(42);
+            }
+            Size = new Size(width, h);
+        }
+    }
+
     sealed class CallBar : Form
     {
         public event Action<string> Pressed;
+        readonly CallCard card = new CallCard();
+        readonly System.Windows.Forms.Timer fade = new System.Windows.Forms.Timer();
+        bool folded, reading;
+        long cardSeen = -1;
+        string question = "";
+        Point from;
         readonly List<BarButton> buttons = new List<BarButton>();
         readonly System.Windows.Forms.Timer frames = new System.Windows.Forms.Timer();
         readonly ToolTip tips = new ToolTip();
@@ -1050,12 +1151,16 @@ namespace ClaudyBot
             Add("screen", "Partager l'écran");
             Add("app", "Ouvrir ClaudyBot");
             Add("end", "Raccrocher");
-            Size = new Size(S(446), S(58));
+            Add("min", "Réduire la barre");
+            Size = new Size(S(476), S(58));
             for (int i = 0; i < buttons.Count; i++)
             {
-                buttons[i].Size = new Size(S(42), S(42));
-                buttons[i].Location = new Point(S(184) + i * S(42) + (i == 5 ? S(4) : 0), S(8));
+                buttons[i].Size = new Size(S(i == 6 ? 24 : 42), S(42));
+                buttons[i].Location = new Point(S(184) + i * S(42) + (i >= 5 ? S(4) : 0) + (i == 6 ? S(2) : 0), S(8));
             }
+            card.Pressed += delegate(string code) { if (Pressed != null) Pressed(code); };
+            fade.Tick += delegate { fade.Stop(); reading = false; Place_(); };
+            LocationChanged += delegate { Place_(); };
             frames.Interval = 60;
             frames.Tick += delegate
             {
@@ -1064,19 +1169,76 @@ namespace ClaudyBot
                 level *= 0.86f;
                 Invalidate(new Rectangle(0, 0, S(182), Height));
             };
-            MouseDown += delegate(object s, MouseEventArgs e) { if (e.Button == MouseButtons.Left) grab = e.Location; };
+            MouseDown += delegate(object s, MouseEventArgs e) { if (e.Button == MouseButtons.Left) { grab = e.Location; from = Location; } };
             MouseMove += delegate(object s, MouseEventArgs e) { if (e.Button == MouseButtons.Left) Location = new Point(Left + e.X - grab.X, Top + e.Y - grab.Y); };
-            MouseUp += delegate { Keep(); };
-            VisibleChanged += delegate { frames.Enabled = Visible; };
+            MouseUp += delegate(object s, MouseEventArgs e)
+            {
+                // réduite : un clic sans déplacement la rouvre
+                if (folded && e.Button == MouseButtons.Left && Math.Abs(Left - from.X) + Math.Abs(Top - from.Y) < S(5)) Fold(false);
+                else Keep();
+            };
+            VisibleChanged += delegate { frames.Enabled = Visible; Place_(); };
             Put();
         }
 
         int S(int v) { return (int)Math.Round(v * scale); }
 
+        /// <summary>Réduite pour les jeux : il ne reste que l'onde du micro.</summary>
+        void Fold(bool mini)
+        {
+            folded = mini;
+            foreach (var b in buttons) b.Visible = !mini;
+            Size = new Size(mini ? S(48) : S(476), S(58));
+            var area = Screen.FromControl(this).WorkingArea;
+            if (Right > area.Right) Left = area.Right - Width;
+            Place_();
+            Invalidate();
+        }
+
+        /// <summary>Le texte se pose au-dessus de la barre, ou dessous quand elle est tout en haut.</summary>
+        void Place_()
+        {
+            bool show = Visible && (question.Length > 0 || (reading && !folded));
+            if (show)
+            {
+                var area = Screen.FromControl(this).WorkingArea;
+                int x = Math.Max(area.Left, Math.Min(Left, area.Right - card.Width));
+                int y = Top - card.Height - S(6);
+                if (y < area.Top) y = Bottom + S(6);
+                card.Location = new Point(x, y);
+            }
+            if (card.Visible != show) card.Visible = show;
+        }
+
+        /// <summary>Un nouveau texte (numéroté par la page) ou une demande d'accord.</summary>
+        public void Say(long n, string kind, string words, string ask)
+        {
+            bool asked = ask.Length > 0, was = question.Length > 0;
+            question = ask;
+            if (asked)
+            {
+                fade.Stop();
+                reading = false;
+                card.Fill(ask, false, true, S(476), scale);
+            }
+            else if (n != cardSeen && words.Length > 0)
+            {
+                cardSeen = n;
+                string lead = kind == "note" ? "Noté : " : kind == "me" ? "Vous : " : "";
+                card.Fill(lead + words, kind == "err", false, S(476), scale);
+                reading = true;
+                fade.Stop();
+                fade.Interval = kind == "reply" ? Math.Min(45000, 8000 + words.Length * 70) : 7000;
+                fade.Start();
+            }
+            else if (was) reading = false;
+            Place_();
+        }
+
         void Add(string code, string name)
         {
             var b = new BarButton(code, name);
-            b.Click += delegate { if (Pressed != null) Pressed(code); };
+            b.Click += delegate { if (code == "min") Fold(true); else if (Pressed != null) Pressed(code); };
             tips.SetToolTip(b, name);
             buttons.Add(b);
             Controls.Add(b);
@@ -1147,6 +1309,7 @@ namespace ClaudyBot
                     }
                 }
             long s = Math.Max(0, (long)(DateTime.UtcNow - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalMilliseconds - since) / 1000;
+            if (folded) return;
             using (var bold = new Font("Segoe UI", 9.5f, FontStyle.Bold))
             using (var small = new Font("Segoe UI", 8.5f))
             using (var cream = new SolidBrush(Color.FromArgb(246, 236, 228)))
@@ -1163,7 +1326,7 @@ namespace ClaudyBot
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) { frames.Dispose(); tips.Dispose(); }
+            if (disposing) { frames.Dispose(); fade.Dispose(); card.Dispose(); tips.Dispose(); }
             base.Dispose(disposing);
         }
     }
@@ -1176,7 +1339,9 @@ namespace ClaudyBot
         const string Place = @"Software\ClaudyBot";
         // Copilote : l'appel annoncé par la page, la barre hors de la fenêtre, les raccourcis le temps de l'appel
         CallBar callBar;
-        bool calling, capturing;
+        bool calling, capturing, wasSmall;
+        IntPtr behind = IntPtr.Zero;   // la fenêtre où l'on était au moment d'une capture
+        NotifyIcon tray;
         readonly System.Windows.Forms.Timer follow = new System.Windows.Forms.Timer();
 
         public AppForm()
@@ -1204,6 +1369,16 @@ namespace ClaudyBot
             FormClosing += delegate { Remember(); EndCall(); };
             follow.Interval = 300;
             follow.Tick += delegate { SyncBar(); };
+            tray = new NotifyIcon { Icon = Icon, Text = "ClaudyBot", Visible = true };
+            var menu = new ContextMenuStrip();
+            menu.Items.Add("Ouvrir ClaudyBot", null, delegate { Surface(); });
+            menu.Items.Add("Copilote (Ctrl+Alt+C)", null, delegate { Hot("copilot"); });
+            menu.Items.Add("Note vocale (Ctrl+Alt+N)", null, delegate { Hot("note"); });
+            menu.Items.Add("-");
+            menu.Items.Add("Quitter", null, delegate { Close(); });
+            tray.ContextMenuStrip = menu;
+            tray.DoubleClick += delegate { Surface(); };
+            FormClosed += delegate { tray.Visible = false; tray.Dispose(); };
         }
 
         void Script(object message)
@@ -1239,8 +1414,9 @@ namespace ClaudyBot
             if (!calling)
             {
                 calling = true;
-                // Ctrl+Alt+M, N, S : seulement pendant l'appel ; un raccourci déjà pris par un autre programme reste au sien
-                for (int i = 0; i < 3; i++) Win.RegisterHotKey(Handle, i + 1, 0x4000 | 0x2 | 0x1, "MNS"[i]);
+                // Ctrl+Alt+M et S : seulement pendant l'appel ; un raccourci déjà pris par un autre programme reste au sien
+                Take(1, 'M');
+                Take(3, 'S');
                 follow.Start();
             }
             Func<string, string> str = key => { object o; return m.TryGetValue(key, out o) && o != null ? o.ToString() : ""; };
@@ -1248,7 +1424,75 @@ namespace ClaudyBot
             long t0;
             long.TryParse(str("t0"), out t0);
             callBar.Update(str("name"), str("text"), str("state"), yes("muted"), yes("notes"), yes("share"), t0);
+            object raw;
+            var note = m.TryGetValue("card", out raw) ? raw as Dictionary<string, object> : null;
+            long n = -1;
+            string kind = "", words = "";
+            if (note != null)
+            {
+                object o;
+                if (note.TryGetValue("n", out o) && o != null) long.TryParse(o.ToString(), out n);
+                if (note.TryGetValue("k", out o) && o != null) kind = o.ToString();
+                if (note.TryGetValue("t", out o) && o != null) words = o.ToString();
+            }
+            callBar.Say(n, kind, words, str("ask"));
             SyncBar();
+        }
+
+        const uint Chord = 0x4000 | 0x2 | 0x1;   // Ctrl+Alt, sans répétition
+
+        /// <summary>Ctrl+Alt+lettre, sauf si ce clavier s'en sert pour écrire (AltGr).</summary>
+        void Take(int id, char key)
+        {
+            var state = new byte[256];
+            state[0x11] = state[0x12] = 0x80;
+            if (Win.ToUnicode(key, Win.MapVirtualKey(key, 0), state, new StringBuilder(8), 8, 4) == 0) Win.RegisterHotKey(Handle, id, Chord, key);
+        }
+
+        // Ctrl+Alt+C et N : tant que ClaudyBot est ouvert, depuis n'importe quel programme
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            Take(2, 'N');
+            Take(4, 'C');
+        }
+
+        protected override void OnHandleDestroyed(EventArgs e)
+        {
+            Win.UnregisterHotKey(Handle, 2);
+            Win.UnregisterHotKey(Handle, 4);
+            base.OnHandleDestroyed(e);
+        }
+
+        bool Front { get { return Win.GetForegroundWindow() == Handle && WindowState != FormWindowState.Minimized; } }
+
+        /// <summary>Copilote ou note demandés par un raccourci ou par l'icône près de l'horloge.</summary>
+        void Hot(string mode)
+        {
+            if (!calling) { Script(new Dictionary<string, object> { { "t", "start" }, { "mode", mode } }); return; }
+            if (mode == "note") Bar("notes");
+            else if (Front) GoAway();
+            else Surface();
+        }
+
+        void GoAway() { WindowState = FormWindowState.Minimized; }
+
+        void Mark()
+        {
+            var now = Win.GetForegroundWindow();
+            behind = now == Handle ? IntPtr.Zero : now;
+            wasSmall = WindowState == FormWindowState.Minimized;
+        }
+
+        /// <summary>Après l'éditeur de capture : on rend la place au programme d'avant.</summary>
+        void Return()
+        {
+            var to = behind;
+            behind = IntPtr.Zero;
+            if (to == IntPtr.Zero || !Win.IsWindow(to)) return;
+            if (Win.IsIconic(to)) Win.ShowWindow(to, 9);
+            Win.SetForegroundWindow(to);
+            if (wasSmall) Win.ShowWindow(Handle, 7);   // réduite comme avant, sans voler la place
         }
 
         void EndCall()
@@ -1256,7 +1500,8 @@ namespace ClaudyBot
             if (!calling && callBar == null) return;
             calling = false;
             follow.Stop();
-            for (int i = 1; i <= 3; i++) Win.UnregisterHotKey(Handle, i);
+            Win.UnregisterHotKey(Handle, 1);
+            Win.UnregisterHotKey(Handle, 3);
             if (callBar != null) { callBar.Dispose(); callBar = null; }
         }
 
@@ -1305,7 +1550,13 @@ namespace ClaudyBot
         {
             base.WndProc(ref m);
             if (m.Msg == 0x02E0 && bar != null) Fit();   // autre écran, autre échelle
-            if (m.Msg == 0x0312 && calling) Bar(new[] { "mute", "notes", "shot" }[Math.Max(0, Math.Min(2, (int)m.WParam - 1))]);
+            if (m.Msg == 0x0312)
+            {
+                int id = (int)m.WParam;
+                if (id == 4) Hot("copilot");
+                else if (id == 2) Hot("note");
+                else if (calling) Bar(id == 1 ? "mute" : "shot");
+            }
         }
 
         public void Surface()
@@ -1366,7 +1617,9 @@ namespace ClaudyBot
             try
             {
                 CoreWebView2Environment.SetLoaderDllFolderPath(Loader());
-                var env = await CoreWebView2Environment.CreateAsync(null, Path.Combine(Program.Root, @"state\pcapp-webview2"), null);
+                // pendant un appel la fenêtre est réduite : la page ne doit pas s'endormir
+                var calm = new CoreWebView2EnvironmentOptions("--disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows");
+                var env = await CoreWebView2Environment.CreateAsync(null, Path.Combine(Program.Root, @"state\pcapp-webview2"), calm);
                 await web.EnsureCoreWebView2Async(env);
             }
             catch (Exception e)
@@ -1388,14 +1641,17 @@ namespace ClaudyBot
                 {
                     float heard;
                     if (text.StartsWith("shot:")) { Shot(text.Substring(5)); return; }
-                    if (text.StartsWith("call:") && text.Length < 2000) { Call(text.Substring(5)); return; }
+                    if (text.StartsWith("call:") && text.Length < 4000) { Call(text.Substring(5)); return; }
                     if (text.StartsWith("lvl:") && float.TryParse(text.Substring(4), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out heard)) { if (callBar != null) callBar.Hear(heard); return; }
                     if (text == "front") { Surface(); return; }
+                    if (text == "leave") { GoAway(); return; }
+                    if (text == "mark") { Mark(); return; }
+                    if (text == "back") { Return(); return; }
                 }
                 var hit = Regex.Match(text, "^bar:#([0-9a-fA-F]{6})$");
                 if (hit.Success) Tint(Color.FromArgb(unchecked((int)(0xFF000000u | Convert.ToUInt32(hit.Groups[1].Value, 16)))));
             };
-            await core.AddScriptToExecuteOnDocumentCreatedAsync("if(location.hostname==='127.0.0.1')window.__cbHostVersion=226;");
+            await core.AddScriptToExecuteOnDocumentCreatedAsync("if(location.hostname==='127.0.0.1')window.__cbHostVersion=227;");
             await core.AddScriptToExecuteOnDocumentCreatedAsync(
                 "addEventListener('DOMContentLoaded',()=>{const m=document.querySelector('meta[name=\"theme-color\"]');if(!m||!window.chrome.webview)return;"
                 + "const s=()=>window.chrome.webview.postMessage('bar:'+m.content);new MutationObserver(s).observe(m,{attributes:true});s();});");

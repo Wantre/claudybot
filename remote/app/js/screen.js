@@ -45,7 +45,7 @@ export function screenState() {
 /** Ouvre un partage : { kind, frame() → Blob, stop() }. onStop : le partage a été arrêté hors de l'application. */
 export async function shareScreen(onStop) {
   const k = screenState();
-  if (k === "pc") return { kind: k, frame: () => ask((id) => pcHost().postMessage("shot:" + id)), stop() {} };
+  if (k === "pc") return { kind: k, frame: (explicit) => ask((id) => { if (explicit) pcHost().postMessage("mark"); pcHost().postMessage("shot:" + id); }), stop() {} };   // explicit : on retient d'où l'on vient
   if (k === "android") return { kind: k, frame: (explicit) => ask((id) => N().screenshot(id, !!explicit)), stop() {} };   // explicit : on peut quitter ClaudyBot le temps de la photo
   if (k === "web") {
     const stream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 5 }, audio: false });
@@ -105,4 +105,14 @@ export function hostLevel(v) {
 export function hostFront() {
   try { pcHost()?.postMessage("front"); } catch { /* logiciel plus ancien */ }
   try { N()?.toFront?.(); } catch { /* application plus ancienne */ }
+}
+/** Quitte ClaudyBot en laissant la barre : Android passe derrière, la fenêtre Windows se réduit (2.27). */
+export function hostLeave() {
+  try { pcHost()?.postMessage("leave"); } catch { /* logiciel plus ancien */ }
+  try { N()?.leave?.(); } catch { /* application plus ancienne */ }
+}
+/** Après l'éditeur : retourne au site, au jeu ou au programme d'où venait la capture. */
+export function hostReturn() {
+  try { pcHost()?.postMessage("back"); } catch { /* logiciel plus ancien */ }
+  try { N()?.goBack?.(); } catch { /* application plus ancienne */ }
 }

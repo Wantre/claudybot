@@ -129,7 +129,7 @@ const load = (src) => new Promise((ok, ko) => { const i = new Image(); i.onload 
 
 let open = null;
 /** Ouvre l'éditeur sur une image (data:, blob: ou Blob). Rend { blob, legend } ou null si on annule. */
-export async function openEditor(source, { chooseZone = true } = {}) {
+export async function openEditor(source, { chooseZone = true, okLabel = "Joindre", title = "Annoter la capture", type = "" } = {}) {
   if (open) return open;
   const url = typeof source === "string" ? source : URL.createObjectURL(source);
   let base;
@@ -139,10 +139,10 @@ export async function openEditor(source, { chooseZone = true } = {}) {
     const full = { x: 0, y: 0, w: base.naturalWidth, h: base.naturalHeight };
     let shapes = [], view = { ...full }, tool = chooseZone ? "crop" : "arrow", color = COLORS[0][0], size = SIZES[1], sel = -1, drag = null, typing = null;
     const past = [], future = [];
-    const v = el(`<div class="shot" role="dialog" aria-modal="true" aria-label="Annoter la capture">
+    const v = el(`<div class="shot" role="dialog" aria-modal="true" aria-label="${title}">
       <header class="shot-top"><button type="button" class="shot-b" data-a="cancel">Annuler</button>
         <p class="shot-hint" aria-live="polite"></p>
-        <button type="button" class="shot-b primary" data-a="ok">Joindre</button></header>
+        <button type="button" class="shot-b primary" data-a="ok">${okLabel}</button></header>
       <div class="shot-stage"><div class="shot-wrap"><canvas></canvas></div></div>
       <footer class="shot-bar">
         <div class="shot-tools" role="toolbar" aria-label="Outils">${TOOLS.map(([id, key, name]) => `<button type="button" class="shot-t" data-tool="${id}" aria-label="${name}" title="${name} (${key})" aria-pressed="false">${svg(id)}</button>`).join("")}</div>
@@ -263,6 +263,10 @@ export async function openEditor(source, { chooseZone = true } = {}) {
       let final = out;
       if (f < 1) { final = document.createElement("canvas"); final.width = Math.round(out.width * f); final.height = Math.round(out.height * f); const fg = final.getContext("2d"); fg.imageSmoothingQuality = "high"; fg.drawImage(out, 0, 0, final.width, final.height); }
       const notes = legend(shapes, view);
+      if (type === "image/jpeg" || type === "image/png") {   // remplacement en place : même format que l'original
+        final.toBlob((blob) => finish(blob && { blob, legend: notes, name: type === "image/jpeg" ? "capture.jpg" : "capture.png" }), type, 0.92);
+        return;
+      }
       final.toBlob((png) => {
         if (png && png.size < 1_800_000) return finish({ blob: png, legend: notes, name: "capture.png" });
         final.toBlob((jpg) => finish({ blob: jpg || png, legend: notes, name: jpg ? "capture.jpg" : "capture.png" }), "image/jpeg", 0.9);

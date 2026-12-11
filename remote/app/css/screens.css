@@ -872,6 +872,8 @@ button.task-main:focus-visible { outline: 2px solid var(--terra); outline-offset
 .lim-link small { color: var(--ink-3); font-size: var(--fs-sm); }
 .lim-res { display: flex; align-items: center; gap: 8px; }
 .lim-res .set-main { min-width: 0; color: inherit; text-decoration: none; }
+.lim-res { flex-wrap: wrap; justify-content: flex-end; }
+.lim-res .set-main { flex: 1 1 100%; }
 .lim-res .btn, .lim-res .icon-btn { flex: none; }
 .cb-resume { margin: 4px 0 8px; max-width: 100%; }
 .co-top { padding: 14px; margin: 12px 0; }
@@ -893,3 +895,42 @@ button.task-main:focus-visible { outline: 2px solid var(--terra); outline-offset
 .co-turns .mdot { margin-right: 6px; }
 .co-tools { display: flex; flex-wrap: wrap; gap: 4px; }
 .co-tools span { padding: 1px 7px; border-radius: 999px; background: var(--paper-2); }
+
+/* 2.28 — le coffre */
+.safe-scroll{padding-bottom:120px}
+.safe-chips{display:flex;gap:8px;overflow-x:auto;padding:12px 0 2px;scrollbar-width:none}
+.safe-chips .chip{flex:0 0 auto}
+.safe-chips .chip.on{background:var(--ink);border-color:var(--ink);color:var(--paper)}
+.safe-list{list-style:none;margin:0;padding:0;background:var(--card);border:1px solid var(--line);border-radius:18px;overflow:hidden}
+.safe-list li+li{border-top:1px solid var(--line)}
+.safe-row{display:flex;align-items:center;gap:12px;width:100%;min-height:64px;padding:10px 14px;border:0;background:transparent;color:var(--ink);font:inherit;text-align:left;cursor:pointer}
+.safe-row .set-main small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.safe-row>svg{flex:0 0 auto;width:18px;height:18px;color:var(--ink-3)}
+.safe-ic{flex:0 0 40px;width:40px;height:40px;border-radius:12px;display:grid;place-items:center;background:var(--paper-2);color:var(--ink)}
+.safe-ic svg{width:20px;height:20px}
+.safe-ic.card{border-radius:7px;background:var(--ink);color:var(--paper)}
+.safe-add{position:absolute;right:18px;bottom:calc(20px + env(safe-area-inset-bottom));z-index:5;width:60px;height:60px;border-radius:50%;border:0;background:var(--ember);color:#fff;display:grid;place-items:center;box-shadow:0 10px 24px rgba(0,0,0,.22);cursor:pointer}
+.safe-add svg{width:28px;height:28px}
+.safe-empty{text-align:center;padding:48px 16px;color:var(--ink-2)}
+.safe-empty>svg{width:44px;height:44px;margin-bottom:12px;color:var(--ink-3)}
+.safe-item{display:grid;gap:12px}
+.safe-fields{margin:0;display:grid}
+.safe-f{padding:8px 0;border-bottom:1px solid var(--line)}
+.safe-f dt{font-size:.78rem;color:var(--ink-3)}
+.safe-f dd{margin:0;display:flex;align-items:center;gap:10px}
+.safe-f dd span{flex:1 1 auto;min-width:0;overflow-wrap:anywhere;user-select:text}
+.safe-f.multiline dd span{white-space:pre-wrap}
+.safe-card{aspect-ratio:1.586;width:100%;max-width:340px;margin:0 auto;border-radius:16px;padding:20px;background:var(--ink);color:var(--paper);display:grid;grid-template-columns:1fr auto;grid-template-rows:1fr auto;align-items:end;gap:10px}
+.safe-card-n{grid-column:1/-1;font-size:1.2rem;letter-spacing:.06em;align-self:center}
+.safe-card-h{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.safe-models{display:grid;gap:8px}
+.safe-form select{width:100%}
+
+/* 2.28 — partager un projet */
+.share{display:grid;gap:12px}
+.share-repo{display:flex;align-items:center;gap:10px;flex-wrap:wrap;overflow-wrap:anywhere}
+.share-link{display:flex;gap:8px;flex-wrap:wrap}
+.share-link .btn{flex:1 1 140px}
+.share-line{display:flex;gap:8px}
+.share-line .input{flex:1 1 auto;min-width:0}
+.share-row{display:flex;align-items:center;gap:12px;padding:10px 14px}

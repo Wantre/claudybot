@@ -21,7 +21,7 @@ export function modelLabel(id) {
 export const MODEL_META = new Proxy(FAMILY_META, {
   get: (t, k) => (typeof k !== "string" ? undefined : t[k] || (/^claude-/.test(k) ? { ...t[familyOf(k)], name: modelLabel(k), exact: k } : undefined)),
 });
-export const EFFORTS = [["low", "Bas"], ["medium", "Moyen"], ["high", "Haut"], ["xhigh", "Max"]];
+export const EFFORTS = [["low", "Bas"], ["medium", "Moyen"], ["high", "Haut"], ["xhigh", "Extra"], ["max", "Max"]];
 export const effortName = (e) => (EFFORTS.find((x) => x[0] === e) || [0, ""])[1];
 export const previewTag = (on) => (on ? `<span class="tag preview" title="Pas encore d'endpoint serveur : données d'aperçu">Aperçu</span>` : "");
 export const sectionHead = (title, extra = "") => `<div class="sec-head"><h2 class="sec-title">${title}</h2>${extra}</div>`;

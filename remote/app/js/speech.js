@@ -1,5 +1,6 @@
 // Écoute et parole (2.19) : un seul point d'entrée pour l'appel, la dictée et les réglages, que le moteur soit celui du
 // téléphone ou un modèle installé sur le PC (ElevenLabs, serveur vocal). Le choix et la langue restent sur ce téléphone.
+import { pcHost } from "./screen.js";
 import { locale, current } from "./i18n.js";
 import { api } from "./api.js";
 
@@ -111,11 +112,19 @@ async function openMic(onLevel, onLost) {
 }
 
 // ------------------------------------------------------------------ écoute
+// Logiciel Windows : la dictée du navigateur embarqué échoue souvent. Un modèle de dictée installé sur le PC prend le relais.
+let hostStt = null;
+export async function prepareStt() {
+  if (hostStt !== null || !pcHost() || engines().stt !== "phone") return;
+  try { hostStt = ((await api.voice.state()).models || []).find((m) => m.kind === "stt" && m.installed)?.id || ""; } catch { /* on réessaiera */ }
+}
 /** createListener({ silence, auto, onLevel, onPartial, onFinal, onBusy, onError, onEnd })
  *  auto : envoie seul après un silence (appel, dictée) ; sinon seulement à stop() (appuyer pour parler).
  *  onFinal(texte, { settled }) : settled = la pause a déjà eu lieu, inutile d'attendre encore. */
 export function createListener(o) {
-  const { stt, lang } = engines();
+  const { lang } = engines();
+  let { stt } = engines();
+  if (stt === "phone" && hostStt) stt = hostStt;
   return stt === "phone" ? phoneListener(lang, o) : pcListener(stt, lang, o);
 }
 
@@ -144,7 +153,7 @@ function phoneListener(lang, o) {
       on = true; rec = new SR(); rec.lang = lang; rec.continuous = true; rec.interimResults = true;
       rec.onresult = (e) => { let fin = "", part = ""; for (let i = e.resultIndex; i < e.results.length; i++) { const r = e.results[i]; (r.isFinal ? (fin += r[0].transcript) : (part += r[0].transcript)); } if (part) o.onPartial?.(part); if (fin.trim()) o.onFinal?.(fin.trim(), { settled: false }); };
       rec.onend = () => { rec = null; end(); };
-      rec.onerror = (e) => { if (e.error !== "aborted") o.onError?.(e.error === "not-allowed" ? "Micro refusé : autorisez-le pour l'écoute." : e.error === "no-speech" ? "Rien entendu." : "Écoute interrompue.", e.error === "not-allowed"); };
+      rec.onerror = (e) => { if (pcHost() && /^(network|service-not-allowed|language-not-supported)$/.test(e.error)) { o.onError?.("La dictée de Windows ne répond pas : choisissez un moteur du PC dans Réglages, Voix.", true); return; } if (e.error !== "aborted") o.onError?.(e.error === "not-allowed" ? "Micro refusé : autorisez-le pour l'écoute." : e.error === "no-speech" ? "Rien entendu." : "Écoute interrompue.", e.error === "not-allowed"); };
       try { rec.start(); return true; } catch { on = false; rec = null; return false; }
     },
     stop() { if (!on) return; if (native) { try { N().speechStop(); } catch { /* déjà */ } } else { try { rec?.stop(); } catch { /* déjà */ } } end(); },
@@ -181,8 +190,10 @@ function pcListener(engine, lang, o) {
       const m = await openMic((v) => { if (g === gen) level(v); }, () => {
         if (g !== gen) return;
         mic = null; gen++; on = false;                          // app mise de côté : on reprendra quand elle revient
-        const back = () => { if (document.hidden) return; document.removeEventListener("visibilitychange", back); o.onEnd?.(); };
-        if (document.hidden) document.addEventListener("visibilitychange", back); else setTimeout(back, 800);
+        let done = false, later = 0;
+        const back = () => { if (done) return; done = true; clearTimeout(later); document.removeEventListener("visibilitychange", back); o.onEnd?.(); };
+        if (document.hidden) document.addEventListener("visibilitychange", back);
+        later = setTimeout(back, document.hidden ? 4000 : 800);       // dehors (copilote) : on réessaie sans attendre le retour
       });
       if (g !== gen) return m.cancel();
       mic = m;

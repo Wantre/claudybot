@@ -85,7 +85,7 @@ def send(h, path, download=False):
     n = end - start + 1
     h.send_response(206 if partial else 200)
     h.send_header("Content-Type", mime); h.send_header("Content-Length", str(n)); h.send_header("ETag", etag)
-    h.send_header("Accept-Ranges", "bytes"); h.send_header("Cache-Control", "private, max-age=600")
+    h.send_header("Accept-Ranges", "bytes"); h.send_header("Cache-Control", "private, no-cache" if "remote-uploads" in str(path) else "private, max-age=600")   # une pièce jointe peut être annotée (2.28) : revalidée
     h.send_header("X-Content-Type-Options", "nosniff")
     if not mime.startswith("application/pdf"):   # le lecteur PDF du navigateur ne s'ouvre pas dans un document sandboxé
         h.send_header("Content-Security-Policy", "sandbox; default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'")

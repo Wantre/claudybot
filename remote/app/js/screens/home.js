@@ -54,6 +54,7 @@ export async function render(root, { setBar }) {
         <a class="chip" href="#/artefacts">${icon("layers")}Artefacts</a>
         <a class="chip" href="#/cloud">${icon("globe")}Cloud</a>
         <a class="chip" href="#/taches?routines">${icon("tasks")}Routines</a>
+        <a class="chip" href="#/coffre">${icon("lock")}Coffre</a>
         <a class="chip" href="#/memoire">${icon("brain")}Mémoire</a>
         <a class="chip" href="#/projets">${icon("folder")}Projets</a></div></section>
     </div></div>

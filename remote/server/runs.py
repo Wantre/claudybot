@@ -295,6 +295,14 @@ def start(port, message, cwd, session_id=None, model="auto", effort=None, agent=
                 on_done(run)
             except Exception:
                 pass
+        try:   # messages en attente (2.28) : envoyer le suivant, mettre en pause, ou attendre le quota
+            if not run.meta.get("side"):
+                from remote.server import resume
+                resume.on_turn_end(rid, run.session_id, not last.get("is_error"), bool(last.get("limit")), bool(run.meta.get("cancelled")),
+                                   run.meta.get("chat_body"), any(e.get("t") == "tool" for e in run.events), seen=lambda: run.meta.__setitem__("queue_seen", True))
+        except Exception as e:
+            logs.exc("messages en attente", e)
+        run.meta["queue_seen"] = True
         try:   # routines « à la fin d'un tour »
             from remote.server import triggers
             triggers.on_turn_end(run)

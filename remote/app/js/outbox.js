@@ -18,8 +18,8 @@ export async function flush() {
     try {
       const r = await api.chat(it.body, it.pc);
       unqueue(it.body.cid);
-      dispatchEvent(new CustomEvent("cb-outbox-sent", { detail: { cid: it.body.cid, run: r.run } }));
-      toast(`Message envoyé : ${it.label}`);
+      dispatchEvent(new CustomEvent("cb-outbox-sent", { detail: { cid: it.body.cid, run: r.run, queued: !!r.queued } }));
+      toast(r.queued ? `Quota atteint, message gardé par le PC : ${it.label}` : `Message envoyé : ${it.label}`);
     } catch (e) {
       if (e.status === 0 || e.status === 401) break;   // toujours hors ligne, ou PIN à saisir : on garde
       unqueue(it.body.cid);

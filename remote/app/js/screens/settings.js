@@ -1,4 +1,5 @@
 import { LANGS, chosen, setLang, locale } from "../i18n.js";
+import { canGoOut, copilotSheet, startCopilot } from "../copilot.js";
 import { api, cfg, saveCfg } from "../api.js";
 import { ghSheet, ghLine, pcappSheet, pcLine } from "../pctools.js";
 import { state, set } from "../state.js";
@@ -12,7 +13,7 @@ import { showLock } from "./lock.js";
 import { bioState, bioId, bioEnable, bioDisable } from "../bio.js";
 import { showOnboarding } from "./onboarding.js";
 
-export const VERSION = "2.26.0";   // version de l'interface (= cache du service worker)
+export const VERSION = "2.28.0";   // version de l'interface (= cache du service worker)
 const b64u = (s) => { const p = "=".repeat((4 - (s.length % 4)) % 4); const r = atob((s + p).replace(/-/g, "+").replace(/_/g, "/")); return Uint8Array.from([...r].map((c) => c.charCodeAt(0))); };
 
 async function pushSub() { try { const reg = await navigator.serviceWorker?.getRegistration(); return await reg?.pushManager?.getSubscription(); } catch { return null; } }
@@ -128,6 +129,8 @@ export async function render(root, { setBar }) {
 
     ${permCard()}
 
+    ${canGoOut() ? `<h2 class="group">Copilote</h2><div class="set-card">${row("wave", "Copilote partout", "Voix, notes et captures par-dessus vos applications et vos jeux", icon("chev"), "data-a=copilot")}</div>` : ""}
+
     <h2 class="group">Notifications</h2><div class="set-card">${notifCard()}</div>
     ${bootCard()}${pcCard()}
 
@@ -193,6 +196,7 @@ export async function render(root, { setBar }) {
     $$("[data-a]", root).forEach((b) => b.onclick = async () => {
       const a = b.dataset.a; haptic(6);
       if (a === "devices") { location.hash = "#/appareils"; return; }
+      if (a === "copilot") { if (await copilotSheet({ label: "Démarrer maintenant" })) startCopilot(); return; }
       if (a === "limits") { location.hash = "#/limites"; return; }
       const cbr = { cbwiz: "#/assistant", cbacc: "#/comptes", cbsto: "#/stockage", cbctx: "#/contexte", cbimp: "#/importer", cbsk: "#/skills", cbext: "#/extensions", cbnav: "#/navigateur", cbvox: "#/voix", cbabs: "#/absence", cbpg: "#/artefacts", cbcloud: "#/cloud", cbdu: "#/duel", cbex: "#/echanges", cbhl: "#/sante", cbmaj: "#/maj", cbepc: "#/entre-pc", cbbd: "#/bureau" }[a];
       if (cbr) { location.hash = cbr; return; }
@@ -205,7 +209,7 @@ export async function render(root, { setBar }) {
       if (a === "agent") return agentSheet(paint);
       if (a === "profile") return profileSheet(() => render(root, { setBar }));
       if (a === "lock") return showLock({});
-      if (a === "vault") return vaultSheet();
+      if (a === "vault") return (location.hash = "#/coffre");
       if (a === "eph") {
         const cur = (await api.ephGet().catch(() => ({ minutes: 30 }))).minutes;
         const opts = [[10, "10 min"], [30, "30 min"], [60, "1 h"], [240, "4 h"], [1440, "24 h"]];
@@ -258,37 +262,3 @@ export async function render(root, { setBar }) {
   paint();
 }
 
-// ---- Coffre : seulement les noms ; les valeurs vont au Gestionnaire d'identification de Windows et ne reviennent jamais
-function vaultSheet() {
-  const body = el(`<div class="vault">
-    <p class="note">Les agents reçoivent ces valeurs comme variables d'environnement <code>CBR_SECRET_NOM</code>. Ni l'IA ni l'app ne peuvent les relire.</p>
-    <ul class="vault-list" id="v-list"><li class="note">Chargement…</li></ul>
-    <h3 class="mini-title">Ajouter ou remplacer</h3>
-    <form class="form" id="v-form" autocomplete="off">
-      <label class="lbl" for="v-name">Nom (MAJUSCULES, chiffres, _)</label><input id="v-name" class="input mono" required pattern="[A-Za-z][A-Za-z0-9_]{1,47}" placeholder="GITHUB_TOKEN" autocapitalize="characters" spellcheck="false">
-      <label class="lbl" for="v-label">Description</label><input id="v-label" class="input" maxlength="120" placeholder="Jeton GitHub pour l'agent Dev">
-      <label class="lbl" for="v-val">Valeur</label><input id="v-val" class="input mono" type="password" required maxlength="8000" autocomplete="new-password" spellcheck="false">
-      <button class="btn primary block" type="submit">${icon("lock")}Ranger au coffre</button></form></div>`);
-  const list = $("#v-list", body);
-  const load = async () => {
-    try {
-      const xs = await api.vaultList();
-      list.innerHTML = xs.length ? xs.map((x) => `<li class="vault-it"><span class="perm-ic">${icon("lock")}</span><div><b class="mono">${esc(x.name)}</b>
-        <small>${esc(x.label || "")}${x.by ? " · par " + esc(x.by) : ""}${x.present ? "" : " · valeur absente de ce PC"}</small></div>
-        <button type="button" class="icon-btn soft" data-del="${esc(x.name)}" aria-label="Supprimer ${esc(x.name)}">${icon("trash")}</button></li>`).join("")
-        : `<li class="note">Coffre vide. Les agents peuvent aussi vous demander un secret : un formulaire apparaît alors ici, sur le téléphone.</li>`;
-      $$("[data-del]", list).forEach((b) => (b.onclick = async () => {
-        const ok = await confirmSheet({ title: `Supprimer ${b.dataset.del} ?`, text: "La valeur est effacée du coffre de Windows. Les agents qui l'utilisent ne l'auront plus.", ok: "Supprimer", danger: true });
-        if (!ok) return;
-        try { await api.vaultDel(b.dataset.del); toast("Supprimé du coffre."); load(); } catch (e) { toast(e.message, { kind: "err" }); }
-      }));
-    } catch (e) { list.innerHTML = `<li class="note err">${esc(e.message)}</li>`; }
-  };
-  $("#v-form", body).onsubmit = async (e) => {
-    e.preventDefault(); const n = $("#v-name", body).value.trim().toUpperCase(), v = $("#v-val", body), l = $("#v-label", body).value.trim();
-    try { await api.vaultSet(n, v.value, l || undefined); v.value = ""; $("#v-name", body).value = ""; $("#v-label", body).value = ""; haptic(12); toast(`${n} rangé au coffre.`); load(); }
-    catch (er) { toast(er.message, { kind: "err" }); }
-  };
-  load();
-  sheet({ title: "Coffre", sub: "Secrets de vos agents", body });
-}

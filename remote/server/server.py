@@ -12,12 +12,14 @@ from remote.server import sessions, auth, runs, push, engine, logs, tsnet, model
 from remote.server.voice import hub as voicehub  # noqa: E402  (2.19.0)
 from remote.server import updater, biometric, pcsync, safebox, claudy_ext3  # noqa: E402  (2.21.0)
 from remote.server import guest, newproject  # noqa: E402  (2.22.0, 2.24.0)
+from remote.server import safe  # noqa: E402  (2.28.0 : coffre personnel)
+from remote.server import share  # noqa: E402  (2.28.0 : partage GitHub)
 from remote.server import desktop  # noqa: E402  (2.23.0)
 from remote.server import claudy_ext, agenthome, pinsync, convsync, agentlink, modes, devicelink, ephemeral, autostart, richui, taskboard, ghcli, pcapp, scheduler, groups, suggest, connectors, browser, triggers  # noqa: E402  (ClaudyBot: comptes, contexte, stockage, import, assistant, accueil agents)
 
 APP = ROOT / "remote" / "app"          # real UI (designer)
 TESTC = ROOT / "remote" / "testclient"  # minimal test client
-VERSION = "2.26.0"
+VERSION = "2.28.0"
 EFFORTS = ["low", "medium", "high", "xhigh", "max"]
 SENT = {}   # envois récents identifiés par l'app (file hors ligne) -> réponse déjà donnée
 MODELS = [{"id": "auto", "label": "Auto (routeur)"}, {"id": "haiku", "label": "Haiku — rapide"},
@@ -233,6 +235,140 @@ def shell_list():
     files = sorted("/" + f.relative_to(APP).as_posix() for f in APP.rglob("*")
                    if f.is_file() and f.relative_to(APP).parts[0] != "screenshots" and f.suffix not in (".md", ".bak") and f.name != "sw.js" and ".bak" not in f.name)
     return {"v": VERSION, "csp": CSP, "files": files}
+
+
+def send_chat(b, login, port, J):
+    """Un message à Claude : depuis l'application, ou depuis la file d'attente du PC (2.28)."""
+    cid = str(b.get("cid") or "")[:40]   # envoi remis après une coupure : jamais lancé deux fois
+    if cid and cid in SENT:
+        return J(SENT[cid])
+    msg = str(b.get("message", "")).strip()
+    asked = msg
+    atts = [engine.upload_path(x) for x in (b.get("attachments") or [])]
+    if None in atts:
+        return J({"error": "pièce jointe inconnue"}, 400)
+    if not msg and not atts:
+        return J({"error": "message vide"}, 400)
+    sid, cwd = b.get("session_id"), b.get("cwd")
+    group = None
+    if b.get("group"):
+        group = groups.get(str(b.get("group")))
+        if not group:
+            return J({"error": "groupe introuvable"}, 404)
+        sid, cwd = group.get("session"), groups.cwd(group["id"])
+        if sid and not sessions.find_file(sid):
+            sid = None
+        if runs.running_for(sid):
+            return J({"error": "ce groupe répond déjà : attendez la fin ou arrêtez le tour"}, 409)
+    if b.get("ephemeral") and not sid:   # conversation éphémère : son propre dossier temporaire
+        cwd = ephemeral.new_cwd()
+    if sid:
+        h = sessions.history(sid, 1)
+        if not h:
+            return J({"error": "session introuvable"}, 404)
+        cwd = h["session"]["cwd"] or cwd
+        group = group or groups.by_session(sid)
+    if read_only(cwd):
+        return J({"error": f"projet en lecture seule (règle : ne jamais modifier {common.protected_label()})"}, 403)
+    if not sid and not group and not allowed_cwd(cwd):
+        return J({"error": "dossier de projet non autorisé"}, 400)
+    if not cwd or not os.path.isdir(cwd):
+        return J({"error": "dossier du projet absent sur ce PC"}, 400)
+    ephemeral.touch(cwd)
+    agent = None if group else (b.get("agent") or None)
+    if agent and agent not in {a["slug"] for a in agents_list()} and not (common.p("agents", agent, "agent.json").exists()
+                                                                            and agenthome.SLUG.match(agent)):
+        return J({"error": "agent inconnu"}, 400)
+    agent_dirs = agenthome.prepare(agent, cwd) if agent else []   # --agent résolvable depuis le dossier de l'agent
+    agent_args = agenthome.inline_args(agent) if agent else []    # et défini en entier : il reprend n'importe quelle conversation
+    model = b.get("model") or "auto"
+    if not models.valid(model):
+        return J({"error": "modèle inconnu"}, 400)
+    effort = b.get("effort") or None
+    if effort and effort not in EFFORTS:
+        return J({"error": "effort inconnu"}, 400)
+    mode = b.get("mode") or "default"
+    if mode not in runs.MODES:
+        return J({"error": "mode inconnu"}, 400)
+    if b.get("_check"):   # la file d'attente vérifie la demande avant de la garder
+        return J({"ok": True, "session": sid, "cwd": cwd, "title": (engine.apply_meta([dict(h["session"])]) or [{}])[0].get("title") if sid else None})
+    if atts:
+        msg = (msg + "\n\n" if msg else "") + "Pièces jointes envoyées depuis le téléphone (lis-les avec l'outil Read) :\n" + \
+              "\n".join(f"- {a}" for a in atts)
+    def done(run):
+        last = next((e for e in reversed(run.events) if e["t"] == "done"), {})
+        txt = (last.get("result") or last.get("error") or "Tour terminé").strip()
+        push.notify("ClaudyBot · " + me_name(), txt, f"/#/chat/{run.session_id or ''}", kind="done")
+        if rcfg().get("auto_title") and run.session_id and not engine.meta_all().get(run.session_id, {}).get("title") and not run.meta.get("cancelled"):
+            threading.Thread(target=engine.summarize, args=(run.session_id,), daemon=True).start()
+    boost = b.get("boost") or None
+    if boost and boost not in modes.BOOSTS:
+        return J({"error": "mode inconnu"}, 400)
+    try:
+        if boost == "ultracode":   # le compte qui a UltraCode (l'actif s'il l'a), quota vérifié
+            from remote.server.accounts import runtime as _rt
+            acct = _rt.TurnAccount(modes.pick_ultracode(b.get("account")), model)
+        else:
+            acct = claudy_ext.account_for(model, msg, sid, b.get("account"))
+    except ValueError as e:
+        return J({"error": str(e)}, 400)
+    if not (b.get("voice") or b.get("_queued") or b.get("force") or b.get("fork")):   # quota plein : retenu, il partira tout seul
+        until = quota.blocked(model, acct.id if acct else None)
+        if until:
+            keep = dict(b, session_id=sid, cwd=cwd)
+            item = resume.add_message(keep, "quota", until.isoformat(), title=asked[:60], login=login, note="quota atteint")
+            auth.audit("message-attente", login=login, session=sid, at=item["at"])
+            out = {"queued": item}
+            if cid:
+                SENT[cid] = out
+            return J(out)
+    bargs = modes.ultracode_args() if boost == "ultracode" else modes.profond_args(False) if boost == "profond" else ()
+    # une seule consigne ajoutée : affichage riche (cartes, trajets, produits) + protocole Profond + Mode Appel
+    loc = b.get("location") if isinstance(b.get("location"), dict) else None
+    if loc:   # position GPS du téléphone, pour ce message seulement : adresse approximative ajoutée à la consigne
+        try:
+            loc = {"lat": float(loc["lat"]), "lon": float(loc["lon"]), "acc": float(loc.get("acc") or 0)}
+            try:
+                loc["place"] = richui.geo_reverse(loc["lat"], loc["lon"]).get("name")
+            except Exception:
+                pass
+        except (KeyError, TypeError, ValueError):
+            loc = None
+    known = {a["slug"]: a for a in agents_list()}   # @agent (2.15) : seulement des agents existants, jamais l'agent bloqué
+    ments = [{"slug": s_, "name": known[s_]["name"], "role": known[s_].get("role") or ""} for s_ in dict.fromkeys(b.get("mentions") or [])
+             if isinstance(s_, str) and s_ in known and s_ != agent][:6]
+    gtargets = []
+    if group:   # les mentions désignent qui répond ; « @tous » = tout le groupe
+        gtargets = list(group["members"]) if b.get("everyone") else [m_["slug"] for m_ in ments if m_["slug"] in group["members"]]
+        ments = []
+    agent_args = list(agent_args) + modes.append_args(voice=bool(b.get("voice")), profond=boost == "profond", location=loc, mentions=ments,
+                                                      extra=[groups.prompt(group, gtargets)] if group else None, suggest=True)
+    from remote.server import conv
+    agent_args = conv.style_args(b.get("style"), agent_args)   # style de sortie choisi pour la conversation (2.24)
+    if boost and model in (None, "", "auto"):
+        model = "opus"   # chef d'orchestre : le modèle le plus fort ; les sous-agents gardent chacun le leur
+    run = runs.start(port, msg, cwd, sid, model, effort, agent, done, login, bool(b.get("fork")),
+                     ([engine.uploads_dir()] if atts else []) + agent_dirs + _skill_dirs(), mode, account=acct, boost=boost, boost_args=bargs, agent_args=agent_args)
+    if not b.get("voice"):   # gardé pour être remis en attente si la limite coupe ce tour
+        run.meta["chat_body"] = dict({k: b[k] for k in resume.KEEP + ("message", "_tries") if b.get(k) not in (None, "", [])}, cwd=cwd, _login=login)
+    if group:
+        run.meta["group"] = group["id"]
+        run.meta["allow_agents"] = list(group["members"])
+        if run.session_id:
+            groups.set_session(group["id"], run.session_id)
+    elif ments:
+        run.meta["allow_agents"] = [m_["slug"] for m_ in ments]
+    auth.audit("chat", login=login, session=sid, cwd=cwd, model=run.meta["model"], agent=agent, chars=len(msg), boost=boost,
+               fork=bool(b.get("fork")), attachments=len(atts), location=bool(loc), mentions=[m["slug"] for m in ments])
+    if not sid and not group and not b.get("ephemeral") and not b.get("voice"):
+        forge.remember(asked, cwd, run.session_id)
+    out = {"run": run.id, "model": run.meta["model"], "effort": run.meta["effort"], "class": run.meta["class"], "boost": boost,
+           "account": acct.public() if acct else None}
+    if cid:
+        SENT[cid] = out
+        while len(SENT) > 200:
+            SENT.pop(next(iter(SENT)))
+    return J(out)
 
 
 class H(http.server.BaseHTTPRequestHandler):
@@ -669,6 +805,14 @@ class H(http.server.BaseHTTPRequestHandler):
             self.send_header("Cache-Control", "private, max-age=604800"); self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox"); self.end_headers()
             self.wfile.write(data); return
+        if p == "/api/share":   # dépôt GitHub d'un projet et personnes qui y ont accès
+            cwd = q.get("cwd") or ""
+            if not allowed_cwd(cwd):
+                return J({"error": "projet inconnu ou protégé"}, 403)
+            try:
+                return J(share.status(cwd))
+            except share.ShareError as e:
+                return J({"error": str(e)}, 502)
         if p == "/api/projects":
             ps = sessions.list_projects()
             try:
@@ -810,6 +954,13 @@ class H(http.server.BaseHTTPRequestHandler):
             return J(push.settings())
         if p == "/api/autostart":   # ouvrir l'app à l'ouverture de session Windows
             return J(autostart.status())
+        if p == "/api/safe":   # coffre personnel : noms et résumés, jamais un secret ; pas à travers un autre PC
+            if self.proxied_req:
+                return J({"error": "le coffre ne se lit que sur son PC"}, 403)
+            try:
+                return J({"types": safe.schema(), "items": safe.listing(), "pc": me_name(), "open": safe.granted(self.token())})
+            except OSError:
+                return J({"error": "coffre illisible : il appartient à une autre session Windows"}, 500)
         if p == "/api/vault":   # noms des secrets du coffre (jamais les valeurs)
             return J({"items": agentlink.vault_list()})
         if p == "/api/pcs/link":   # tous les PC et l'état de celui-ci
@@ -850,6 +1001,8 @@ class H(http.server.BaseHTTPRequestHandler):
             return J(u)
         if p == "/api/costs":   # dépenses par projet / agent / routine, prévision, derniers tours (2.19)
             return J(costs.compute(int(q.get("days") or 7)))
+        if p == "/api/queue":
+            return J(resume.listing(q.get("session") or None))
         if p == "/api/resume":
             return J(resume.listing())
         if p == "/api/logs":
@@ -976,6 +1129,64 @@ class H(http.server.BaseHTTPRequestHandler):
                 return J({"error": str(e)}, 400)
             auth.audit("peer-act", login=login, act=b.get("act"))
             return J(res)
+        if p.startswith("/api/safe/"):
+            if proxied:
+                return J({"error": "le coffre ne se lit que sur son PC"}, 403)
+            try:
+                if p == "/api/safe/save":
+                    return J(safe.save(b))
+                if p == "/api/safe/delete":
+                    safe.delete(str(b.get("id") or ""))
+                    return J({"ok": True})
+                if p == "/api/safe/lock":
+                    safe.lock(self.token())
+                    return J({"ok": True})
+                if p == "/api/safe/reveal":
+                    tok = self.token()
+                    if not safe.granted(tok):
+                        bio = b.get("bio") if isinstance(b.get("bio"), dict) else None
+                        if bio:
+                            code = biometric.check(bio.get("id"), bio.get("challenge"), bio.get("signature"), login, self.ip())
+                        elif b.get("pin"):
+                            key = f"safe|{login}|{self.ip()}"
+                            code = 429 if auth.rate_limited(key) else 200 if auth.check_pin(str(b.get("pin"))) else 401
+                            if code == 401:
+                                auth.note_failure(key)
+                                auth.audit("coffre-pin-faux", login=login, ip=self.ip())
+                        else:
+                            return J({"need": "pin"})
+                        if code != 200:
+                            return J({"error": "trop d'essais, réessayez dans 15 min" if code == 429 else "code PIN incorrect" if not bio else "empreinte refusée"}, 429 if code == 429 else 403)
+                        safe.grant(tok)
+                    out = safe.reveal(str(b.get("id") or ""))
+                    auth.audit("coffre-affiche", login=login, item=out["id"])   # jamais le contenu
+                    return J(out)
+            except KeyError as e:
+                return J({"error": str(e).strip("'\"")}, 404)
+            except ValueError as e:
+                return J({"error": str(e)}, 400)
+            except OSError:
+                return J({"error": "coffre illisible : il appartient à une autre session Windows"}, 500)
+            return J({"error": "action inconnue"}, 404)
+        if p in ("/api/share/invite", "/api/share/remove"):   # donne ou retire un accès à quelqu'un : PIN à chaque fois
+            cwd = str(b.get("cwd") or "")
+            if not allowed_cwd(cwd):
+                return J({"error": "projet inconnu ou protégé"}, 403)
+            key = f"share|{login}|{self.ip()}"
+            if auth.rate_limited(key):
+                return J({"error": "trop d'essais, réessayez dans 15 min"}, 429)
+            if not auth.check_pin(str(b.get("pin") or "")):
+                auth.note_failure(key)
+                auth.audit("partage-pin-faux", login=login, ip=self.ip())
+                return J({"error": "code PIN incorrect"}, 403)
+            try:
+                if p.endswith("invite"):
+                    out = share.invite(cwd, b.get("user"))
+                    auth.audit("partage-invitation", login=login, compte=out["login"])
+                    return J(out)
+                return J(share.remove(cwd, b.get("user"), b.get("invitation")))
+            except share.ShareError as e:
+                return J({"error": str(e)}, 400)
         if p == "/api/vault":   # ajouter ou remplacer un secret (la valeur va au coffre de Windows et n'est jamais renvoyée)
             try:
                 n = agentlink.vault_store(b.get("name"), b.get("value"), b.get("label"), "Monsieur")
@@ -1137,123 +1348,43 @@ class H(http.server.BaseHTTPRequestHandler):
             except ValueError as e:
                 return J({"error": str(e)}, 404)
         if p == "/api/chat":
-            cid = str(b.get("cid") or "")[:40]   # envoi remis après une coupure : jamais lancé deux fois
-            if cid and cid in SENT:
-                return J(SENT[cid])
-            msg = str(b.get("message", "")).strip()
-            asked = msg
-            atts = [engine.upload_path(x) for x in (b.get("attachments") or [])]
-            if None in atts:
-                return J({"error": "pièce jointe inconnue"}, 400)
-            if not msg and not atts:
-                return J({"error": "message vide"}, 400)
-            sid, cwd = b.get("session_id"), b.get("cwd")
-            group = None
-            if b.get("group"):
-                group = groups.get(str(b.get("group")))
-                if not group:
-                    return J({"error": "groupe introuvable"}, 404)
-                sid, cwd = group.get("session"), groups.cwd(group["id"])
-                if sid and not sessions.find_file(sid):
-                    sid = None
-                if runs.running_for(sid):
-                    return J({"error": "ce groupe répond déjà : attendez la fin ou arrêtez le tour"}, 409)
-            if b.get("ephemeral") and not sid:   # conversation éphémère : son propre dossier temporaire
-                cwd = ephemeral.new_cwd()
-            if sid:
-                h = sessions.history(sid, 1)
-                if not h:
-                    return J({"error": "session introuvable"}, 404)
-                cwd = h["session"]["cwd"] or cwd
-                group = group or groups.by_session(sid)
-            if read_only(cwd):
-                return J({"error": f"projet en lecture seule (règle : ne jamais modifier {common.protected_label()})"}, 403)
-            if not sid and not group and not allowed_cwd(cwd):
-                return J({"error": "dossier de projet non autorisé"}, 400)
-            if not cwd or not os.path.isdir(cwd):
-                return J({"error": "dossier du projet absent sur ce PC"}, 400)
-            ephemeral.touch(cwd)
-            agent = None if group else (b.get("agent") or None)
-            if agent and agent not in {a["slug"] for a in agents_list()} and not (common.p("agents", agent, "agent.json").exists()
-                                                                                    and agenthome.SLUG.match(agent)):
-                return J({"error": "agent inconnu"}, 400)
-            agent_dirs = agenthome.prepare(agent, cwd) if agent else []   # --agent résolvable depuis le dossier de l'agent
-            agent_args = agenthome.inline_args(agent) if agent else []    # et défini en entier : il reprend n'importe quelle conversation
-            model = b.get("model") or "auto"
-            if not models.valid(model):
-                return J({"error": "modèle inconnu"}, 400)
-            effort = b.get("effort") or None
-            if effort and effort not in EFFORTS:
-                return J({"error": "effort inconnu"}, 400)
-            mode = b.get("mode") or "default"
-            if mode not in runs.MODES:
-                return J({"error": "mode inconnu"}, 400)
-            if atts:
-                msg = (msg + "\n\n" if msg else "") + "Pièces jointes envoyées depuis le téléphone (lis-les avec l'outil Read) :\n" + \
-                      "\n".join(f"- {a}" for a in atts)
-            port = self.server.server_address[1]
-            def done(run):
-                last = next((e for e in reversed(run.events) if e["t"] == "done"), {})
-                txt = (last.get("result") or last.get("error") or "Tour terminé").strip()
-                push.notify("ClaudyBot · " + me_name(), txt, f"/#/chat/{run.session_id or ''}", kind="done")
-                if rcfg().get("auto_title") and run.session_id and not engine.meta_all().get(run.session_id, {}).get("title") and not run.meta.get("cancelled"):
-                    threading.Thread(target=engine.summarize, args=(run.session_id,), daemon=True).start()
-            boost = b.get("boost") or None
-            if boost and boost not in modes.BOOSTS:
-                return J({"error": "mode inconnu"}, 400)
+            b = {k: v for k, v in b.items() if not str(k).startswith("_")}   # champs réservés à la file du PC
+            return send_chat(b, login, self.server.server_address[1], J)
+        m = re.fullmatch(r"/api/queue/([0-9a-f]{12})", p)
+        if m:
             try:
-                if boost == "ultracode":   # le compte qui a UltraCode (l'actif s'il l'a), quota vérifié
-                    from remote.server.accounts import runtime as _rt
-                    acct = _rt.TurnAccount(modes.pick_ultracode(b.get("account")), model)
-                else:
-                    acct = claudy_ext.account_for(model, msg, sid, b.get("account"))
+                out = resume.action(m.group(1), str(b.get("action")), b.get("message"), b.get("when"), b.get("at"))
+            except KeyError as e:
+                return J({"error": str(e).strip("'")}, 404)
             except ValueError as e:
                 return J({"error": str(e)}, 400)
-            bargs = modes.ultracode_args() if boost == "ultracode" else modes.profond_args(False) if boost == "profond" else ()
-            # une seule consigne ajoutée : affichage riche (cartes, trajets, produits) + protocole Profond + Mode Appel
-            loc = b.get("location") if isinstance(b.get("location"), dict) else None
-            if loc:   # position GPS du téléphone, pour ce message seulement : adresse approximative ajoutée à la consigne
-                try:
-                    loc = {"lat": float(loc["lat"]), "lon": float(loc["lon"]), "acc": float(loc.get("acc") or 0)}
-                    try:
-                        loc["place"] = richui.geo_reverse(loc["lat"], loc["lon"]).get("name")
-                    except Exception:
-                        pass
-                except (KeyError, TypeError, ValueError):
-                    loc = None
-            known = {a["slug"]: a for a in agents_list()}   # @agent (2.15) : seulement des agents existants, jamais l'agent bloqué
-            ments = [{"slug": s_, "name": known[s_]["name"], "role": known[s_].get("role") or ""} for s_ in dict.fromkeys(b.get("mentions") or [])
-                     if isinstance(s_, str) and s_ in known and s_ != agent][:6]
-            gtargets = []
-            if group:   # les mentions désignent qui répond ; « @tous » = tout le groupe
-                gtargets = list(group["members"]) if b.get("everyone") else [m_["slug"] for m_ in ments if m_["slug"] in group["members"]]
-                ments = []
-            agent_args = list(agent_args) + modes.append_args(voice=bool(b.get("voice")), profond=boost == "profond", location=loc, mentions=ments,
-                                                              extra=[groups.prompt(group, gtargets)] if group else None, suggest=True)
-            from remote.server import conv
-            agent_args = conv.style_args(b.get("style"), agent_args)   # style de sortie choisi pour la conversation (2.24)
-            if boost and model in (None, "", "auto"):
-                model = "opus"   # chef d'orchestre : le modèle le plus fort ; les sous-agents gardent chacun le leur
-            run = runs.start(port, msg, cwd, sid, model, effort, agent, done, login, bool(b.get("fork")),
-                             ([engine.uploads_dir()] if atts else []) + agent_dirs + _skill_dirs(), mode, account=acct, boost=boost, boost_args=bargs, agent_args=agent_args)
-            if group:
-                run.meta["group"] = group["id"]
-                run.meta["allow_agents"] = list(group["members"])
-                if run.session_id:
-                    groups.set_session(group["id"], run.session_id)
-            elif ments:
-                run.meta["allow_agents"] = [m_["slug"] for m_ in ments]
-            auth.audit("chat", login=login, session=sid, cwd=cwd, model=run.meta["model"], agent=agent, chars=len(msg), boost=boost,
-                       fork=bool(b.get("fork")), attachments=len(atts), location=bool(loc), mentions=[m["slug"] for m in ments])
-            if not sid and not group and not b.get("ephemeral") and not b.get("voice"):
-                forge.remember(asked, cwd, run.session_id)
-            out = {"run": run.id, "model": run.meta["model"], "effort": run.meta["effort"], "class": run.meta["class"], "boost": boost,
-                   "account": acct.public() if acct else None}
-            if cid:
-                SENT[cid] = out
-                while len(SENT) > 200:
-                    SENT.pop(next(iter(SENT)))
+            auth.audit("message-attente", login=login, action=str(b.get("action"))[:12])
             return J(out)
+        if p == "/api/queue":   # mettre un message en file, ou le programmer (2.28)
+            b = {k: v for k, v in b.items() if not str(k).startswith("_")}
+            when, got = str(b.get("when") or ""), {}
+            after = str(b.get("after") or "")[:32]
+            sid = b.get("session_id")
+            if not sid and after in runs.RUNS:   # première réponse d'une conversation neuve : on la rejoindra
+                sid = runs.RUNS[after].session_id
+            check = dict(b, _check=True, session_id=sid)
+            if not sid and when == "turn" and after not in runs.RUNS:
+                return J({"error": "aucune réponse en cours à attendre"}, 400)
+            send_chat(check, login, self.server.server_address[1], lambda o, c=200: got.update(code=c, data=o))
+            if got.get("code") != 200:
+                return J(got["data"], got["code"])
+            if when == "turn":
+                live = runs.running_for(sid)
+                after = live.id if live else after if after in runs.RUNS else ("ext:" + sid if sid else "")
+            try:
+                item = resume.add_message(dict(b, session_id=got["data"]["session"] or sid, cwd=got["data"]["cwd"]), when, b.get("at"), after or None,
+                                          title=got["data"].get("title") or str(b.get("message") or "")[:60], login=login)
+            except ValueError as e:
+                return J({"error": str(e)}, 400)
+            auth.audit("message-attente", login=login, session=sid, when=when)
+            if when == "turn":
+                threading.Thread(target=resume.tick, daemon=True).start()
+            return J({"item": item})
         if p == "/api/duel":   # la même question à deux modèles, côte à côte, en lecture seule (2.20)
             msg = str(b.get("message", "")).strip()
             picked = [str(x) for x in (b.get("models") or [])][:2]
@@ -1328,6 +1459,12 @@ class H(http.server.BaseHTTPRequestHandler):
             return J({"run": run.id, "model": run.meta["model"]})
         if p == "/api/modes/probe":   # retester UltraCode sur chaque compte (court essai réel)
             return J(modes.status(refresh=True))
+        if p == "/api/upload/replace":
+            r = engine.replace_upload(str(b.get("id") or ""), b.get("data"))
+            if not r:
+                return J({"error": "image introuvable ou format différent"}, 400)
+            auth.audit("image-annotee", login=login, upload=r["id"], size=r["size"])
+            return J(r)
         if p == "/api/upload":
             r = engine.save_upload(b.get("name"), b.get("data"))
             auth.audit("upload", login=login, ok=bool(r), size=(r or {}).get("size"))
@@ -1518,7 +1655,37 @@ def main():
                          agent_args=args)
         push.notify("Reprise lancée · " + me_name(), it.get("title") or it["message"][:120], f"/#/chat/{it['session']}", kind="done")
         return run.id
-    resume.STARTER, resume.BUSY = resume_turn, runs.running_for
+
+    def queued_turn(it):   # un message en attente part par le même chemin qu'un message de l'application
+        if it.get("kind") != "message":
+            return resume_turn(it)
+        sent = dict(it["body"], message=it["message"], session_id=it.get("session"), _queued=it["id"], _tries=it.get("tries") or 0)
+        got = {}
+        send_chat(sent, it.get("login"), port, lambda o, c=200: got.update(code=c, data=o))
+        if got.get("code") == 409:
+            raise resume.Busy()
+        if got.get("code") != 200:
+            raise RuntimeError((got.get("data") or {}).get("error") or "envoi refusé")
+        push.notify("Message envoyé · " + me_name(), it["message"][:140], f"/#/chat/{it['session']}" if it.get("session") else "/#/conversations", kind="done")
+        return got["data"]["run"]
+
+    def turn_state(rid):
+        if rid.startswith("ext:"):   # réponse en cours ailleurs (application Claude, terminal) : on attend le silence
+            h = sessions.history(rid[4:], 1)
+            return "running" if h and h.get("active") else "done"
+        r = runs.RUNS.get(rid)
+        return None if r is None else "done" if r.meta.get("queue_seen") else "running"
+
+    def blocked(it):
+        body = it.get("body") or {}
+        model = body.get("model") or it.get("model") or "auto"
+        try:
+            acct = claudy_ext.account_for(model, it.get("message") or "", it.get("session"), body.get("account"))
+        except ValueError:
+            acct = None
+        return quota.blocked(model, acct.id if acct else None)
+    resume.STARTER, resume.BUSY, resume.STATE, resume.BLOCKED = queued_turn, runs.running_for, turn_state, blocked
+    resume.NOTIFY = lambda title, text, sid: push.notify(title + " · " + me_name(), text[:200], f"/#/chat/{sid or ''}", kind="done")
     voicehub.background()   # listes de modèles relues une fois par jour, mises à jour des voix installées (2.19.0)
     def _artifacts_watch():   # 2.24 : garder la copie des artefacts tant que leurs fichiers existent encore
         from remote.server import artifacts
