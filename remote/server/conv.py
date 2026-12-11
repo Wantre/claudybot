@@ -10,6 +10,10 @@ from remote.server import sessions
 SID = re.compile(r"^[\w-]{8,80}$")
 FLAGS = ("pinned", "archived", "unread", "section", "style")
 STYLES = ("Explanatory", "Learning")
+# 2.29 : réglages propres à chaque conversation (modèle ou Auto, mode renforcé, effort de réflexion), gardés avec les autres drapeaux
+EFFORTS = ("", "low", "medium", "high", "xhigh", "max")
+BOOSTS = ("", "ultracode", "profond")
+MODEL = re.compile(r"^(auto|[a-z][\w.\-]{1,59}(\[\w{1,12}\])?)$")
 _lock = threading.Lock()
 
 
@@ -34,7 +38,23 @@ def apply(items):
     return out
 
 
-def set_flags(ids, **kw):
+def clean_prefs(p):
+    """Réglages d'une conversation : seulement des valeurs connues ({} = retour aux réglages par défaut)."""
+    if not isinstance(p, dict):
+        return {}
+    out = {}
+    if isinstance(p.get("model"), str) and MODEL.match(p["model"]):
+        out["model"] = p["model"]
+    if p.get("effort") in EFFORTS:
+        out["effort"] = p["effort"]
+    if p.get("boost") in BOOSTS:
+        out["boost"] = p["boost"]
+    if isinstance(p.get("at"), (int, float)) and not isinstance(p.get("at"), bool) and 0 < p["at"] < 4e12:
+        out["at"] = int(p["at"])   # quand : le réglage le plus récent gagne entre l'appareil et le PC
+    return out
+
+
+def set_flags(ids, prefs=None, **kw):
     ids = [i for i in (ids if isinstance(ids, list) else [ids]) if isinstance(i, str) and SID.match(i)][:200]
     if not ids:
         raise ValueError("conversation inconnue")
@@ -42,6 +62,12 @@ def set_flags(ids, **kw):
         m = flags()
         for i in ids:
             x = m.get(i, {})
+            if prefs is not None:
+                keep = clean_prefs(prefs)
+                if keep:
+                    x["prefs"] = keep
+                else:
+                    x.pop("prefs", None)
             for k in FLAGS:
                 if kw.get(k) is None:
                     continue

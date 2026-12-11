@@ -190,7 +190,7 @@ html[data-sync] .topbar::after { content: ""; position: absolute; left: 0; right
 .cb-v-text .md { background: var(--paper); color: var(--ink); border-radius: 14px; padding: 16px 18px; max-width: 860px; margin: 0 auto; width: 100%; }
 .cb-v-code { margin: 0; background: #1d1714; color: #f3e9df; border-radius: 12px; padding: 14px; font: 13px/1.5 var(--mono); white-space: pre; overflow: auto; tab-size: 2; }
 .cb-v-media { flex: 1; display: grid; place-items: center; padding: 12px; } .cb-v-media video { max-width: 100%; max-height: 100%; border-radius: 10px; } .cb-v-media audio { width: min(520px, 92vw); }
-.cb-v-other { margin: auto; display: grid; justify-items: center; gap: 10px; text-align: center; padding: 20px; } .cb-v-other > .ic { width: 56px; height: 56px; opacity: .8; } .cb-v-other small { opacity: .7; }
+.cb-v-other { margin: auto; display: grid; justify-items: center; gap: 10px; text-align: center; padding: 20px; max-width: 100%; } .cb-v-other b { max-width: 100%; overflow-wrap: anywhere; } .cb-v-note { margin: 0; max-width: 34ch; font-size: 13px; line-height: 1.45; opacity: .8; } .cb-v-other > .ic { width: 56px; height: 56px; opacity: .8; } .cb-v-other small { opacity: .7; }
 .cb-v-load, .cb-v-err { margin: auto; opacity: .75; display: flex; gap: 8px; align-items: center; }
 
 /* 2.12 : en-tête du chat compact — avatar + nom seul, contexte en pourcentage, « … » */

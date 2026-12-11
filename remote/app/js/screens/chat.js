@@ -19,6 +19,7 @@ import { openContextSheet } from "./contexte.js";
 import { cb, fmtTok } from "../claudy/api.js";
 import { item, thumbHTML, openViewer, download, kindOf, annotate, setDrawHandler } from "../media.js";
 import { sessImgURL } from "../api.js";
+import { saved as savedPrefs, remember as rememberPrefs } from "../convprefs.js";
 import { diffSheet, statHTML } from "../diffview.js";
 import { agentAvatar } from "../avatar.js";
 import { groupSheet, suggestCard, stackAvatars } from "../team.js";
@@ -48,10 +49,20 @@ export function attachBlock(its) {
       <span class="att-main"><b>${esc(f.name)}</b><small>${esc((f.name.split(".").pop() || "").toUpperCase())}${f.size ? " · " + esc(String(f.size)) : ""}</small></span>
       <button type="button" class="icon-btn" data-f="${k}" aria-label="Ouvrir ${esc(f.name)}">${icon("eye")}</button>
       <button type="button" class="icon-btn" data-dl="${k}" aria-label="Télécharger ${esc(f.name)}">${icon("download")}</button></div>`)));
-  box.querySelectorAll("[data-i]").forEach((b) => (b.onclick = () => openViewer(imgs, +b.dataset.i || 0)));
+  box.querySelectorAll("[data-i]").forEach((b) => (b.onclick = () => { const live = imgs.filter((x) => !x.dead); openViewer(live, Math.max(0, live.indexOf(imgs[+b.dataset.i || 0]))); }));
   box.querySelectorAll("[data-f]").forEach((b) => (b.onclick = () => openViewer(files, +b.dataset.f)));
   box.querySelectorAll("[data-dl]").forEach((b) => (b.onclick = () => download(files[+b.dataset.dl])));
-  box.querySelectorAll("img").forEach((img) => (img.onerror = () => { const c = img.closest(".att-card,.att-one,.att-th"); if (c) c.classList.add("broken"); }));
+  // Une image qui ne charge pas (fichier pas encore écrit, supprimé) : deux nouvelles tentatives, puis elle s'efface sans message.
+  box.querySelectorAll("img").forEach((img) => {
+    let tries = 0; const url = img.getAttribute("src") || "";
+    img.onerror = () => {
+      if (tries < 2 && /^https?:|^\//.test(url)) { tries++; setTimeout(() => { if (img.isConnected) img.src = url + (url.includes("?") ? "&" : "?") + "r=" + tries; }, tries === 1 ? 1200 : 3500); return; }
+      const c = img.closest(".att-card,.att-one,.att-th"); if (!c) return;
+      const k = c.dataset.i; if (k != null && imgs[+k]) imgs[+k].dead = true;
+      c.remove();
+      if (!box.querySelector("img, .att-file")) box.remove();
+    };
+  });
   return box;
 }
 let curSid = null;
@@ -313,18 +324,20 @@ export async function render(root, { params, query, setBar }) {
     T().append(card);
   };
   const isPublish = (name, input) => name === "mcp__cbremote__artifact_publish" || (name === "Artifact" && !!parse(input)?.file_path && [undefined, "publish"].includes(parse(input)?.action));
-  const addTool = (name, input, running = false) => {
+  const addTool = (name, input, running = false, tid = "") => {
     const cx = connectorTool(name);
     const d = el(`<details class="tool${cx ? " cx" : ""}" data-state="${running ? "run" : "ok"}"><summary>
       <span class="tool-ic">${cx ? appIcon(cx, 24) : icon(TOOL_ICON[name] || "bolt")}</span><span class="tool-txt"><b>${esc(cx ? cx.label : VERB[name] || name)}</b><span class="tool-arg mono"></span></span>
       <span class="tool-st" aria-hidden="true"></span><span class="sr-only tool-sr">${running ? "en cours" : "terminé"}</span>${icon("down", "chev")}</summary>
       <div class="tool-body">${toolBody(name, input)}<div class="tool-out" hidden><p class="tool-lab">Résultat</p><pre tabindex="0"><code></code></pre></div></div></details>`);
     $(".tool-arg", d).textContent = cx ? cx.action : toolSummary(name, input);
+    if (tid) d.dataset.tid = tid;
+    d._tool = { name, input };
     if ((name === "Edit" || name === "MultiEdit") && running) d.open = false;
     if (PLUMBING.has(name) && minimal()) { d.hidden = true; T().append(d); return d; }
     if (name === "SendUserFile" && minimal()) { d.hidden = true; T().append(d); return d; }   // montré en pièces jointes (addShared)
     if (isPublish(name, input)) { artCard(input); return d; }
-    B().append(d); const mr = mediaRow(typeof input === "string" ? input : JSON.stringify(input || ""), name === "Write" && parse(input)?.file_path ? [parse(input).file_path] : [], VIEWABLE); if (mr) d.after(mr);
+    B().append(d);   // images et fichiers de l'outil : au moment du résultat (toolResult), quand le fichier existe
     if (minimal()) {
       const k = TKIND(name); grp._c[k] = (grp._c[k] || 0) + 1;
       if (cx && !$(`.grp-apps [data-app="${CSS.escape(cx.label)}"]`, grp)) {
@@ -346,12 +359,25 @@ export async function render(root, { params, query, setBar }) {
     const ab = attachBlock(files.map((p) => item({ path: p, sid: curSid }))); if (ab) box.append(ab);
     T().append(box);
   };
-  const toolResult = (text) => {
-    const d = $$(".tool", thread).reverse().find((x) => $(".tool-out", x).hidden) || $$(".tool", thread).pop(); if (!d) return;
-    const out = $(".tool-out", d); out.hidden = false; $("code", out).textContent = text || "(vide)";
+  // Images montrées dans le travail de Claude (2.29) : celles qu'il a analysées (image renvoyée par l'outil : lecture d'une image, capture d'écran),
+  // celles qu'il envoie (SendUserFile, addShared) et le fichier qu'il écrit (Write). Jamais ce qui passe dans une commande ou dans un résultat.
+  const toolMedia = (d, meta) => {
+    const i = parse(d._tool?.input) || {}, its = [];
+    const n = Array.isArray(meta.imgs) ? meta.imgs.length : +meta.imgs || 0;
+    const base = d._tool?.name === "Read" && i.file_path ? String(i.file_path).split(/[\\/]/).pop() : "";
+    for (let k = 0; k < Math.min(n, 8); k++) {
+      const ref = Array.isArray(meta.imgs) ? meta.imgs[k] : `tool:${meta.id}.${k}`;
+      its.push(item({ url: sessImgURL(curSid, ref), name: /\.(png|jpe?g|gif|webp)$/i.test(base) && n === 1 ? base : `image-${k + 1}.png` }));
+    }
+    if (d._tool?.name === "Write" && i.file_path && !SECRET_RE.test(i.file_path)) its.push(item({ path: i.file_path, sid: curSid }));
+    return its.length ? attachBlock(its) : null;
+  };
+  const toolResult = (text, meta = {}) => {
+    const d = (meta.id && $(`.tool[data-tid="${CSS.escape(meta.id)}"]`, thread)) || $$(".tool", thread).reverse().find((x) => $(".tool-out", x).hidden) || $$(".tool", thread).pop(); if (!d) return;
+    const out = $(".tool-out", d); out.hidden = false; $("code", out).textContent = text || (meta.imgs && (meta.imgs.length || meta.imgs > 0) ? "(image)" : "(vide)");
     const err = /^(Refusé|Error|Erreur|error:)/i.test(text || "");
     d.dataset.state = err ? "err" : "ok"; $(".tool-sr", d).textContent = err ? "échec" : "terminé";
-    const mr = !err && mediaRow(text, [], VIEWABLE); if (mr) d.after(mr);
+    if (!err && !d._media) { const mr = toolMedia(d, meta); if (mr) { d._media = true; d.after(mr); } }
     const g = d.closest(".grp"); if (g) grpPaint(g);
   };
   const permCard = (ev, decided) => {
@@ -458,6 +484,7 @@ export async function render(root, { params, query, setBar }) {
         if (ev.session_id) composer.draft(draftId(ev.session_id));
         if (ev.session_id && (!sid || (forkNext && ev.session_id !== sid))) {   // nouvelle conversation, ou copie qui prend la suite
           const copy = !!sid; sid = ev.session_id; curSid = sid; history.replaceState(null, "", `#/chat/${encodeURIComponent(sid)}`);
+          rememberPrefs(sid, composer.getPrefs());   // la nouvelle conversation (ou la copie) garde les réglages avec lesquels elle est partie
           try { localStorage.setItem("cb.last.chat", sid); } catch { /* quota */ }
           if (copy) toast("Vous êtes dans la copie.");
           notes?.open();
@@ -475,14 +502,14 @@ export async function render(root, { params, query, setBar }) {
         if (live) { live.classList.remove("live"); live.innerHTML = md(ev.text); live = null; liveTxt = ""; const mr = mediaRow(ev.text); if (mr) T().append(mr); } else addText(ev.text); break;
       case "tool": {
         if (live) { live.classList.remove("live"); live.innerHTML = md(liveTxt); live = null; }
-        const d = addTool(ev.name, ev.input, true); wbSteps++;
+        const d = addTool(ev.name, ev.input, true, ev.id); wbSteps++;
         { const ip0 = parse(ev.input) || {}; if (ev.name === "SendUserFile" && Array.isArray(ip0.files)) addShared(ip0.files.filter((x) => typeof x === "string"), ip0.caption); }
         const ip = parse(ev.input) || {};
         if (EDITS.has(ev.name) && (ip.file_path || ip.notebook_path)) edited.set(ip.file_path || ip.notebook_path, d);
         const cxw = connectorTool(ev.name);
         workBar(cxw ? `${cxw.label} · ${cxw.action}`.slice(0, 90) : `${DOING[ev.name] || VERB[ev.name] || ev.name.replace(/^mcp__\w+?__/, "")} ${toolSummary(ev.name, ev.input)}`.trim().slice(0, 90)); break;
       }
-      case "tool_result": toolResult(ev.text); if (wb) workBar("Réfléchit"); break;
+      case "tool_result": toolResult(ev.text, { id: ev.id, imgs: ev.imgs }); if (wb) workBar("Réfléchit"); break;
       case "agent_reply": addAgentReply(ev); if (wb) workBar("Réfléchit"); break;
       case "browser": {   // une carte par navigateur, mise à jour à chaque page : la vue en direct est à un toucher
         let card = $(`.brw-card[data-k="${CSS.escape(ev.key)}"]`, T());
@@ -679,9 +706,13 @@ export async function render(root, { params, query, setBar }) {
   let lastAgent = null;
   const agentQ = query.get("agent") ? { slug: query.get("agent"), name: query.get("agentName") || query.get("agent") } : null;
   const draftId = (id) => `${pcName()}|${id || "new:" + (query.get("group") || query.get("agent") || query.get("cwd") || (query.get("eph") ? "eph" : ""))}`;
+  // 2.29 : modèle (ou Auto), effort et mode renforcé sont propres à cette conversation : retenus à chaque changement et à chaque envoi
+  let prefsTouched = false;
   const composer = createComposer({
     readOnly: false, needProject: isNew && !cwd && !query.get("group"), fixedAgent: agentQ, ephemeral: !!query.get("eph"), sessionId: () => sid,
+    onPrefs: (p) => { prefsTouched = true; if (sid) rememberPrefs(sid, p); },
     onSend: async (b) => {
+      if (sid) rememberPrefs(sid, b);
       if (b.later || ((run || sending) && !b.voice)) { await queueIt(b, b.later || { when: "turn" }); return; }
       sendGen++; sending = true;
       const cid = newCid();
@@ -729,6 +760,7 @@ export async function render(root, { params, query, setBar }) {
       if (k === "stop") composer.el.querySelector("#stop")?.click();
     },
   });
+  if (sid) { const sp = savedPrefs(sid); if (sp) composer.setPrefs(sp); }   // les réglages retenus de cette conversation, tout de suite
   async function openCall() {
     const { startCall } = await import("../call.js");
     activeCall = startCall({
@@ -806,8 +838,8 @@ export async function render(root, { params, query, setBar }) {
     else if (it.kind === "compact") { thread.append(el(`<p class="compact-mark"><span>Contexte résumé par Claude Code, la conversation continue</span></p>`)); turn = null; lastUser = null; }
     else if (it.kind === "thinking") addThinking(it.text);
     else if (it.kind === "text") { const d = addText(it.text); if (it.ts) d.dataset.ts = it.ts; }
-    else if (it.kind === "tool") { addTool(it.tool, it.text); if (it.files?.length) addShared(it.files, it.caption); }
-    else if (it.kind === "tool_result") toolResult(it.text);
+    else if (it.kind === "tool") { addTool(it.tool, it.text, false, it.id); if (it.files?.length) addShared(it.files, it.caption); }
+    else if (it.kind === "tool_result") toolResult(it.text, { id: it.for, imgs: it.imgs });
     else if (it.kind === "agent_reply") addAgentReply(it);
   }
   // Rafraîchissement incrémental : la conversation continuée ailleurs (PC, autre appareil) arrive ici sans tout recharger.
@@ -897,7 +929,10 @@ export async function render(root, { params, query, setBar }) {
       setModel(h.model);
       }
       if (readOnly) { composer.el.remove(); }
-      loadFlags().then(() => { const f = flagsOf(sid); convStyle = f.style || convStyle; if (f.unread) setFlags(sid, { unread: false }).catch(() => {}); });
+      loadFlags().then(() => {
+        const f = flagsOf(sid); convStyle = f.style || convStyle; if (f.unread) setFlags(sid, { unread: false }).catch(() => {});
+        const sp = savedPrefs(sid); if (sp && !prefsTouched && alive) composer.setPrefs(sp);   // réglé depuis un autre appareil entre-temps
+      });
       cb.suggestions(sid).then((d) => { if (thread.isConnected) for (const x of d.suggestions || []) if (x.status === "pending" && !thread.querySelector(`[data-sugg="${x.id}"]`)) thread.append(suggestCard(x)); }).catch(() => {});
       if (cwd) cb.codeTurns(cwd, sid).then((d) => {
         if (!d.turns.length || !thread.isConnected) return;

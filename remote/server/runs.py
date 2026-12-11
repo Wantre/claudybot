@@ -123,7 +123,7 @@ def _norm(run, d):
                 if txt:
                     out.append({"t": "thinking", "text": txt[:6000]})
             elif b.get("type") == "tool_use":
-                out.append({"t": "tool", "name": b.get("name"), "input": json.dumps(b.get("input"), ensure_ascii=False)[:1200]})
+                out.append({"t": "tool", "name": b.get("name"), "input": json.dumps(b.get("input"), ensure_ascii=False)[:1200], "id": b.get("id")})
         return out
     if t == "user":
         out = []
@@ -131,7 +131,11 @@ def _norm(run, d):
             if isinstance(b, dict) and b.get("type") == "tool_result":
                 c = b.get("content")
                 txt = c if isinstance(c, str) else " ".join(x.get("text", "") for x in (c or []) if isinstance(x, dict))
-                out.append({"t": "tool_result", "text": redact.redact(txt or "")[:1200]})
+                ev = {"t": "tool_result", "text": redact.redact(txt or "")[:1200], "id": b.get("tool_use_id")}
+                n = sum(1 for x in c if isinstance(x, dict) and x.get("type") == "image") if isinstance(c, list) else 0
+                if n:   # image renvoyée à Claude : l'app la demande à la conversation (sessions.image_bytes, « tool:<id>.<n> »)
+                    ev["imgs"] = min(n, 8)
+                out.append(ev)
         return out
     if t == "result":
         run.session_id = d.get("session_id") or run.session_id

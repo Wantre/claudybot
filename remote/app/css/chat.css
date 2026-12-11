@@ -392,7 +392,7 @@ details[open] > summary .chev { transform: rotate(180deg); }
 .att-card.c0{transform:none;z-index:3}.att-card.c1{transform:translate(10px,6px) rotate(4deg);z-index:2}.att-card.c2{transform:translate(20px,12px) rotate(8deg);z-index:1}
 .att-stack:active .att-card.c1{transform:translate(16px,8px) rotate(7deg)}.att-stack:active .att-card.c2{transform:translate(30px,14px) rotate(12deg)}
 .att-count{position:absolute;left:0;bottom:-28px;display:flex;gap:6px;align-items:center;font-size:var(--fs-sm);color:var(--ink-2)}
-.att-file{display:flex;align-items:center;gap:10px;width:min(86vw,440px);padding:8px 8px 8px 12px;border:1px solid var(--line-2);border-radius:14px;background:var(--paper-2)}
+.att-file{display:flex;align-items:center;gap:10px;box-sizing:border-box;width:100%;max-width:min(440px,100%);min-width:0;padding:8px 8px 8px 12px;border:1px solid var(--line-2);border-radius:14px;background:var(--paper-2)}
 .att-ic{display:grid;place-items:center;width:36px;height:36px;border-radius:10px;background:var(--paper-3,rgba(255,255,255,.06));flex:none}
 .att-main{flex:1;min-width:0;display:grid}.att-main b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}.att-main small{color:var(--ink-2);font-size:var(--fs-xs,.75rem)}
 .msg.user .att-block{justify-items:end}
@@ -615,9 +615,13 @@ body:has(> .call) #toasts{top:calc(env(safe-area-inset-top) + 66px);bottom:auto 
 .att-th img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .att-th:focus-visible { outline: 2px solid var(--terra); outline-offset: 2px; }
 .att-more { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(0,0,0,.5); color: #fff; font: 650 16px var(--sans); }
-.att-th.broken, .att-one.broken { display: grid; place-items: center; cursor: default; } .att-th.broken img, .att-one.broken img { display: none; }
-.att-th.broken::after, .att-one.broken::after { content: "Image indisponible"; font-size: 10.5px; color: var(--ink-3); padding: 4px; text-align: center; }
+/* 2.29 : une image qui ne charge pas est retirée du fil (chat.js), plus de pastille « Image indisponible » */
+.att-th.broken, .att-one.broken { display: none; }
 .att-one { max-width: min(68vw, 300px); }
+/* images du travail de Claude (celles qu'il lit, celles qu'il envoie) : à leur proportion, jamais plus larges que la colonne ni plus hautes qu'un écran de téléphone replié */
+.grp-body .att-block, .shared .att-block { max-width: 100%; }
+.grp-body .att-one, .shared .att-one { display: block; width: fit-content; max-width: min(100%, 300px); }
+.grp-body .att-one img, .shared .att-one img { width: auto; height: auto; max-width: 100%; max-height: min(46vh, 340px); margin: 0 auto; object-fit: contain; }
 /* le titre garde sa ligne (il peut en prendre deux), la commande en cours passe dessous, tronquée */
 .grp-txt { flex-wrap: wrap; row-gap: 1px; }
 .grp-txt b { white-space: normal; overflow: visible; min-width: 0; max-width: 100%; }

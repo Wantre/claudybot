@@ -1,7 +1,8 @@
 """Médias et fichiers : envoi brut (images, PDF, texte, tout fichier) avec authentification déjà vérifiée par le serveur,
 et confinement strict : uniquement dans un projet connu / une racine autorisée, ou une pièce jointe envoyée depuis l'app.
 Jamais : secrets (.env, clés, jetons, .credentials.json…), dossiers .git / node_modules, liens qui sortent de la racine.
-HTML / SVG / JS ne sont jamais rendus par le navigateur (téléchargement forcé + CSP sandbox)."""
+HTML / SVG / JS ne sont jamais rendus par le navigateur (téléchargement forcé + CSP sandbox) ; l'application affiche un SVG seulement dans une balise <img>,
+où aucun script ne s'exécute."""
 import hashlib, mimetypes, os, pathlib, urllib.parse
 from core import common
 from remote.server import engine, sessions
@@ -9,7 +10,7 @@ from remote.server import engine, sessions
 MAX_RAW = 200 * 1024 * 1024
 INLINE_OK = {"image/png", "image/jpeg", "image/gif", "image/webp", "image/avif", "image/bmp", "application/pdf",
              "text/plain", "text/markdown", "text/csv", "application/json", "audio/mpeg", "audio/ogg", "audio/wav", "video/mp4", "video/webm"}
-EXTRA = {".md": "text/markdown", ".webp": "image/webp", ".avif": "image/avif", ".log": "text/plain", ".py": "text/plain", ".js": "text/plain",
+EXTRA = {".md": "text/markdown", ".svg": "image/svg+xml", ".webp": "image/webp", ".avif": "image/avif", ".log": "text/plain", ".py": "text/plain", ".js": "text/plain",
          ".ts": "text/plain", ".mjs": "text/plain", ".ps1": "text/plain", ".sh": "text/plain", ".yaml": "text/plain", ".yml": "text/plain",
          ".toml": "text/plain", ".java": "text/plain", ".c": "text/plain", ".cpp": "text/plain", ".cs": "text/plain", ".go": "text/plain",
          ".rs": "text/plain", ".css": "text/plain", ".jsonl": "text/plain", ".ini": "text/plain", ".bat": "text/plain"}
@@ -37,9 +38,13 @@ def resolve(q, cwd=None):
     if q.get("file") and cwd:
         return engine.safe_path(cwd, q["file"])
     p = q.get("path")
-    if p and q.get("sid") and sessions.shared_ok(q["sid"], p):   # 2.15 : fichier envoyé à Monsieur par Claude dans cette conversation
+    if p and q.get("sid") and sessions.shared_ok(q["sid"], p):   # 2.15 : fichier envoyé à Monsieur par Claude dans cette conversation (2.29 : ou lu, écrit, cité)
         fp = pathlib.Path(os.path.abspath(p))
-        if fp.is_file() and not any(engine.DENY.search(part) for part in fp.parts[1:]):
+        try:
+            real = fp.resolve()   # un lien ne doit pas mener à un fichier protégé
+        except OSError:
+            real = fp
+        if fp.is_file() and not any(engine.DENY.search(part) for part in fp.parts[1:] + real.parts[1:]):
             return fp
     if p:
         ap = os.path.abspath(p)

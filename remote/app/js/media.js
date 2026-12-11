@@ -6,14 +6,18 @@ import { icon } from "./icons.js";
 import { md, highlight } from "./md.js";
 
 const EXT = {
-  image: ["png", "jpg", "jpeg", "gif", "webp", "avif", "bmp"], pdf: ["pdf"], md: ["md", "markdown"], doc: ["docx", "docm", "xlsx", "xlsm", "pptx", "pptm"],
-  code: ["js", "mjs", "ts", "tsx", "jsx", "py", "ps1", "sh", "bat", "java", "kt", "c", "h", "cpp", "cs", "go", "rs", "rb", "php", "css", "scss", "html", "xml", "json", "jsonl", "yaml", "yml", "toml", "ini", "sql", "lua", "gradle", "svg", "vue", "swift"],
+  image: ["png", "jpg", "jpeg", "gif", "webp", "avif", "bmp", "svg"], pdf: ["pdf"], md: ["md", "markdown"], doc: ["docx", "docm", "xlsx", "xlsm", "pptx", "pptm"],
+  code: ["js", "mjs", "ts", "tsx", "jsx", "py", "ps1", "sh", "bat", "java", "kt", "c", "h", "cpp", "cs", "go", "rs", "rb", "php", "css", "scss", "html", "xml", "json", "jsonl", "yaml", "yml", "toml", "ini", "sql", "lua", "gradle", "vue", "swift"],
   text: ["txt", "log", "csv", "tsv", "env.example", "cfg", "conf"], audio: ["mp3", "ogg", "wav", "m4a", "flac"], video: ["mp4", "webm", "mov"],
 };
 export const extOf = (n) => (String(n).toLowerCase().match(/\.([a-z0-9]+)$/) || [])[1] || "";
 export function kindOf(name) { const e = extOf(name); for (const [k, l] of Object.entries(EXT)) if (l.includes(e)) return k; return "other"; }
 export const KIND_ICON = { image: "image", pdf: "file", doc: "file", md: "file", code: "terminal", text: "file", audio: "mic", video: "play", other: "file" };
 export const fmtSize = (b) => b == null ? "" : b < 1024 ? `${b} o` : b < 1048576 ? `${(b / 1024).toFixed(0)} Ko` : `${(b / 1048576).toFixed(1)} Mo`;
+const TYPE_LABEL = { zip: "Archive ZIP", "7z": "Archive 7-Zip", rar: "Archive RAR", tar: "Archive TAR", gz: "Archive compressée", tgz: "Archive compressée", jar: "Archive Java",
+  apk: "Application Android", aab: "Paquet Android", exe: "Programme Windows", msi: "Installateur Windows", dll: "Bibliothèque Windows", iso: "Image disque", dmg: "Image disque macOS",
+  bin: "Fichier binaire", db: "Base de données", sqlite: "Base de données", docx: "Document Word", xlsx: "Classeur Excel", pptx: "Présentation PowerPoint", pdf: "Document PDF" };
+export const typeLabel = (name) => TYPE_LABEL[extOf(name)] || (extOf(name) ? extOf(name).toUpperCase() : "Fichier");
 /** Élément de visionneuse depuis un fichier de projet, un chemin absolu ou une pièce jointe. */
 export function item({ name, project, cwd, file, path, upload, size, sid, url }) {
   if (url) { const n0 = name || "image"; return { name: n0, kind: "image", size, q: null, url, dl: url, text: null }; }
@@ -44,6 +48,25 @@ export async function share(it) {
 }
 
 // ---------------------------------------------------------------- visionneuse plein écran
+/** Le fichier est-il là, et quelle taille ? Une requête d'un octet, sans le télécharger. */
+async function probe(it) {
+  try {
+    const r = await fetch(it.url, { credentials: "same-origin", headers: { Range: "bytes=0-0" }, cache: "no-store" });
+    if (r.status === 416) return { ok: true, size: 0 };   // fichier vide : aucun octet à demander, mais il est bien là
+    if (!r.ok && r.status !== 206) return { ok: false, status: r.status };
+    const m = /\/(\d+)$/.exec(r.headers.get("Content-Range") || "");
+    return { ok: true, size: m ? +m[1] : (+r.headers.get("Content-Length") || it.size || null) };
+  } catch { return { ok: false, status: 0 }; }
+}
+const ABSENT = ["Ce fichier n'est plus sur le PC.", "Le PC ne répond pas pour le moment."];
+const absentNote = (s) => (s === 404 || s === 403 ? ABSENT[0] : ABSENT[1]);
+/** Carte d'un fichier : nom, type, taille et téléchargement. Sert à tout ce qui n'a pas d'aperçu, et de repli quand un aperçu échoue. */
+function fileCard(stage, it, { note = "", size = it.size } = {}) {
+  stage.replaceChildren(el(`<div class="cb-v-other">${icon("file")}<b>${esc(it.name)}</b><small>${esc([typeLabel(it.name), fmtSize(size)].filter(Boolean).join(" · "))}</small>${note ? `<p class="cb-v-note">${esc(note)}</p>` : ""}
+    ${ABSENT.includes(note) ? "" : `<button type="button" class="btn primary" data-d>${icon("download")}<span>Télécharger</span></button>`}</div>`));
+  const dl = $("[data-d]", stage); if (dl) dl.onclick = () => download(it);   // fichier absent du PC : rien à télécharger
+}
+
 let pdfjs = null;
 async function loadPdf() {
   if (pdfjs) return pdfjs;
@@ -93,15 +116,18 @@ export function openViewer(items, index = 0, { draw } = {}) {
     $(".cb-v-title b", v).textContent = it.name; $(".cb-v-title small", v).textContent = [items.length > 1 ? `${i + 1} / ${items.length}` : "", fmtSize(it.size)].filter(Boolean).join(" · ");
     $(".prev", v).hidden = i === 0; $(".next", v).hidden = i === items.length - 1;
     v.dataset.kind = it.kind; stage.replaceChildren();
-    $("[data-draw]", v).hidden = !(it.kind === "image" && (draw || drawHandler));
+    $("[data-draw]", v).hidden = !(it.kind === "image" && extOf(it.name) !== "svg" && (draw || drawHandler));
     if (it.kind === "image") cleanup = imageView(stage, it, { next: () => go(i + 1), prev: () => go(i - 1), close });
     else if (it.kind === "pdf") cleanup = await pdfView(stage, it);
     else if (it.kind === "doc") await officeView(stage, it, close);
     else if (it.kind === "md" || it.kind === "code" || it.kind === "text") await textView(stage, it);
-    else if (it.kind === "audio") stage.append(el(`<div class="cb-v-media"><audio controls preload="metadata" src="${esc(it.url)}"></audio></div>`));
-    else if (it.kind === "video") stage.append(el(`<div class="cb-v-media"><video controls playsinline preload="metadata" src="${esc(it.url)}"></video></div>`));
-    else stage.append(el(`<div class="cb-v-other">${icon("file")}<b>${esc(it.name)}</b><small>${esc(fmtSize(it.size))} · pas d'aperçu pour ce type</small>
-      <button type="button" class="btn primary" data-d>${icon("download")}<span>Télécharger</span></button></div>`)), $("[data-d]", stage).onclick = () => download(it);
+    else if (it.kind === "audio" || it.kind === "video") {
+      const m = el(`<div class="cb-v-media">${it.kind === "audio" ? `<audio controls preload="metadata"></audio>` : `<video controls playsinline preload="metadata"></video>`}</div>`);
+      const media = $(it.kind === "audio" ? "audio" : "video", m);
+      media.onerror = async () => { const p = await probe(it); fileCard(stage, it, { size: p.size, note: p.ok ? "Ce format ne se lit pas dans l'application : téléchargez-le pour l'ouvrir ailleurs." : absentNote(p.status) }); };
+      media.src = it.url; stage.append(m);
+    }
+    else await otherView(stage, it);
   }
   document.body.append(v); requestAnimationFrame(() => v.classList.add("in")); show();
   return close;
@@ -135,7 +161,7 @@ function imageView(stage, it, { next, prev, close }) {
   const wheel = (e) => { e.preventDefault(); zoomAt(Math.max(1, s * (e.deltaY < 0 ? 1.15 : 1 / 1.15)), e.clientX, e.clientY); };
   wrap.addEventListener("pointerdown", down); wrap.addEventListener("pointermove", move); wrap.addEventListener("pointerup", up); wrap.addEventListener("pointercancel", up);
   wrap.addEventListener("wheel", wheel, { passive: false });
-  img.onerror = () => { wrap.replaceChildren(el(`<p class="cb-v-err">${icon("alert")}Image introuvable ou protégée.</p>`)); };
+  img.onerror = async () => { const p = await probe(it); fileCard(stage, it, { size: p.size, note: p.ok ? "Cette image ne s'affiche pas dans l'application : téléchargez-la pour l'ouvrir ailleurs." : absentNote(p.status) }); };
   return () => {};
 }
 
@@ -147,7 +173,7 @@ async function pdfView(stage, it) {
     const lib = await loadPdf();
     doc = await lib.getDocument({ url: it.url, withCredentials: true, isEvalSupported: false }).promise;
   } catch (e) {
-    pages.innerHTML = `<div class="cb-v-other">${icon("file")}<b>${esc(it.name)}</b><small>Aperçu impossible (${esc(e.message || "erreur")}).</small></div>`; return () => {};
+    const p = await probe(it); fileCard(stage, it, { size: p.size, note: p.ok ? "Téléchargez-le pour l'ouvrir dans un lecteur PDF." : absentNote(p.status) }); return () => {};
   }
   const render = () => {
     pages.replaceChildren(); io && io.disconnect();
@@ -171,9 +197,26 @@ async function textView(stage, it) {
   try {
     let t;
     if (it.text) { const { api } = await import("./api.js"); const r = await api.fileText(it.text); t = r.text ?? ""; if (r.truncated) t += "\n\n… (tronqué)"; }
-    else { const r = await fetch(it.url, { credentials: "same-origin" }); if (!r.ok) throw new Error("introuvable"); t = (await r.text()).slice(0, 400000); }
+    else { const r = await fetch(it.url, { credentials: "same-origin" }); if (!r.ok) throw Object.assign(new Error("introuvable"), { status: r.status }); t = (await r.text()).slice(0, 400000); }
     box.innerHTML = it.kind === "md" ? `<article class="md">${md(t)}</article>` : `<pre class="cb-v-code"><code>${highlight(t, extOf(it.name))}</code></pre>`;
-  } catch (e) { box.innerHTML = `<p class="cb-v-err">${icon("alert")}Aperçu impossible : ${esc(e.message)}</p>`; }
+  } catch (e) { const p = await probe(it); fileCard(stage, it, { size: p.size, note: p.ok ? "Téléchargez-le pour l'ouvrir dans un éditeur." : absentNote(p.status ?? e.status) }); }
+}
+
+/** Type inconnu (archive, programme, fichier sans extension…) : un fichier de texte s'affiche comme tel, le reste devient une carte à télécharger. */
+async function otherView(stage, it) {
+  const box = el(`<div class="cb-v-text"><p class="cb-v-load">Ouverture…</p></div>`); stage.append(box);
+  const p = await probe(it);
+  if (!p.ok) return fileCard(stage, it, { note: absentNote(p.status) });
+  if (p.size > 0 && p.size <= 400000) {
+    try {
+      const r = await fetch(it.url, { credentials: "same-origin" }); const buf = new Uint8Array(await r.arrayBuffer());
+      if (r.ok && !buf.includes(0)) {
+        const t = new TextDecoder("utf-8", { fatal: true }).decode(buf);
+        box.innerHTML = `<pre class="cb-v-code"><code>${highlight(t, extOf(it.name))}</code></pre>`; return;
+      }
+    } catch { /* pas du texte : carte */ }
+  }
+  fileCard(stage, it, { size: p.size });
 }
 
 // ---------------------------------------------------------------- Word, Excel, PowerPoint : lire, marquer des passages, demander à Claude
@@ -208,7 +251,7 @@ async function officeView(stage, it, close) {
   const page = $(".of-page", box);
   let d;
   try { const { api } = await import("./api.js"); d = await api.office(it.q); }
-  catch (e) { page.innerHTML = `<p class="cb-v-err">${icon("alert")}Aperçu impossible : ${esc(e.message)}</p>`; return; }
+  catch (e) { const p = await probe(it); fileCard(stage, it, { size: p.size, note: p.ok ? "Téléchargez-le pour l'ouvrir dans Word, Excel ou PowerPoint." : absentNote(p.status ?? e.status) }); return; }
   page.innerHTML = docHTML(d) + (d.truncated && d.kind !== "xlsx" ? `<p class="of-none">Aperçu limité au début du document.</p>` : "");
   const bar = el(`<div class="of-bar"><span aria-live="polite">Touchez un passage pour le citer.</span><button type="button" class="btn primary small">${icon("chat")}<span>Demander à Claude</span></button></div>`);
   box.append(bar);

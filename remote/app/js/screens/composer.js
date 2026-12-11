@@ -13,6 +13,7 @@ import { quoteBlock } from "../quote.js";
 import { attachPolish } from "../polish.js";
 import { laterSheet } from "../later.js";
 import { item as mediaItem, openViewer, annotate } from "../media.js";
+import { defaults as prefDefaults, clean as cleanPrefs } from "../convprefs.js";
 
 export const SLASH = [
   { cmd: "/nouveau", desc: "Nouvelle conversation", local: "new" },
@@ -31,7 +32,7 @@ export const SLASH = [
 const MAX_BODY = 180_000; // le serveur refuse les corps > 200 000 octets
 const MAX_ATT = 10;
 
-export function createComposer({ readOnly = false, needProject = false, onSend, onStop, onLocal, onCall = null, fixedAgent = null, ephemeral = false, sessionId = () => null }) {
+export function createComposer({ readOnly = false, needProject = false, onSend, onStop, onLocal, onCall = null, fixedAgent = null, ephemeral = false, sessionId = () => null, onPrefs = null }) {
   // fixedAgent : conversation avec un agent précis (écran Agents) — l'agent ne se change pas au milieu du fil.
   const c = el(`<form class="composer" novalidate>
     <div class="palette" id="palette" role="listbox" aria-label="Commandes" hidden></div>
@@ -72,6 +73,10 @@ export function createComposer({ readOnly = false, needProject = false, onSend, 
   };
   const withQuotes = (text) => (!quotes.length || text.startsWith("/") ? text : quotes.map(quoteBlock).join("\n\n") + "\n\n" + text);
   const files = []; let project = null; let eph = !!ephemeral; let locOn = false;
+  // 2.29 : modèle (ou Auto), mode renforcé et effort sont propres à CETTE conversation ; la conversation les retient (chat.js)
+  let P = prefDefaults();
+  const setPref = (k, v) => { P = { ...P, [k]: v }; onPrefs && onPrefs({ ...P }); };
+  const scope = { get: (k) => P[k], set: setPref, sub: "Pour cette conversation seulement" };
   if (readOnly) { c.classList.add("ro"); ta.disabled = true; ta.placeholder = "Projet protégé : lecture seule"; $$("button", c).forEach((b) => (b.disabled = true)); }
   else if (fixedAgent) ta.placeholder = `Demandez à ${fixedAgent.name}…`;
   // Texte d'aide sur UNE ligne : nom entier si la place suffit, sinon prénom de l'agent, sinon formule courte (jamais coupé en deux).
@@ -92,18 +97,18 @@ export function createComposer({ readOnly = false, needProject = false, onSend, 
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => fitPh(phName));
 
   const paintBoost = () => {
-    const b = $("#ctx-boost", c), m = settings.boost || "";
+    const b = $("#ctx-boost", c), m = P.boost || "";
     c.classList.toggle("boost-ultracode", m === "ultracode"); c.classList.toggle("boost-profond", m === "profond");
     b.hidden = !m; if (!m) return;
     b.innerHTML = `${icon(m === "ultracode" ? "bolt" : "wand")}<span>${m === "ultracode" ? "UltraCode" : "Profond"}</span>${icon("x")}`;
     b.setAttribute("aria-label", `Mode ${m === "ultracode" ? "UltraCode" : "Profond"} actif. Désactiver`);
-    b.onclick = () => { haptic(6); setSetting("boost", ""); paintBoost(); toast("Mode renforcé désactivé."); };
+    b.onclick = () => { haptic(6); setPref("boost", ""); paintBoost(); toast("Mode renforcé désactivé pour cette conversation."); };
   };
   const paintCtx = () => {
     paintBoost();
-    const m = settings.model || "auto", meta = MODEL_META[m];
-    $("#ctx-model", c).innerHTML = `<span class="mdot ${meta.cls}" aria-hidden="true"></span>${meta.name}${settings.effort && familyOf(m) !== "haiku" ? ` · ${effortName(settings.effort)}` : ""}${icon("down")}`;
-    $("#ctx-model", c).setAttribute("aria-label", `Modèle : ${meta.name}${settings.effort ? ", effort " + effortName(settings.effort) : ""}. Changer`);
+    const m = P.model || "auto", meta = MODEL_META[m];
+    $("#ctx-model", c).innerHTML = `<span class="mdot ${meta.cls}" aria-hidden="true"></span>${meta.name}${P.effort && familyOf(m) !== "haiku" ? ` · ${effortName(P.effort)}` : ""}${icon("down")}`;
+    $("#ctx-model", c).setAttribute("aria-label", `Modèle : ${meta.name}${P.effort ? ", effort " + effortName(P.effort) : ""}. Changer`);
     const ag = fixedAgent || state.agents.find((a) => a.slug === settings.agent);
     $("#ctx-agent", c).innerHTML = `${icon("agent")}${esc(ag ? ag.name : "Claude")}`;
     $("#ctx-agent", c).setAttribute("aria-label", fixedAgent ? `Agent : ${ag.name}` : `Agent : ${ag ? ag.name : "Claude par défaut"}. Changer`);
@@ -178,7 +183,7 @@ export function createComposer({ readOnly = false, needProject = false, onSend, 
     ta.value = s.cmd + " "; grow(); valid(); ta.focus();
   };
   const runLocal = (k) => {
-    if (k === "model") return modelSheet(ta.value, paintCtx);
+    if (k === "model") return modelSheet(ta.value, paintCtx, scope);
     if (k === "agent") return agentSheet(paintCtx);
     if (k === "pc") return pcSheet(paintCtx);
     onLocal && onLocal(k);
@@ -330,7 +335,7 @@ export function createComposer({ readOnly = false, needProject = false, onSend, 
     if (dictate()) haptic(14);
   };
 
-  $("#ctx-model", c).onclick = () => modelSheet(ta.value, paintCtx);
+  $("#ctx-model", c).onclick = () => modelSheet(ta.value, paintCtx, scope);
   $("#ctx-agent", c).onclick = () => (fixedAgent ? toast(`Conversation avec ${fixedAgent.name}.`) : agentSheet(paintCtx));
   $("#ctx-pc", c).onclick = () => pcSheet(paintCtx);
   $("#ctx-eph", c).onclick = () => { haptic(6); eph = !eph; paintCtx(); if (eph) toast("Conversation éphémère : effacée après un temps sans activité."); };
@@ -405,7 +410,7 @@ export function createComposer({ readOnly = false, needProject = false, onSend, 
     const location = later ? undefined : await here();   // un envoi différé ne garde pas une position périmée
     let mentions = mentionsOf(text); ments.clear();
     const everyone = !!group && /(^|\s)@tous(?![\p{L}\p{N}_-])/iu.test(text); mentions = mentions.filter((x) => x !== "__all");
-    onSend({ later, everyone: everyone || undefined, mentions: mentions.length ? mentions : undefined, message: withQuotes(text), display: withQuotes(ta.value.trim()), files: going.map((f) => ({ name: f.name, kind: f.kind, url: f.url, id: f.id })), model: settings.model || "auto", effort: settings.effort || undefined, boost: settings.boost || undefined, ephemeral: (needProject && eph) || undefined, agent: fixedAgent ? fixedAgent.slug : settings.agent || undefined, cwd: project && project.cwd, attachments, location });
+    onSend({ later, everyone: everyone || undefined, mentions: mentions.length ? mentions : undefined, message: withQuotes(text), display: withQuotes(ta.value.trim()), files: going.map((f) => ({ name: f.name, kind: f.kind, url: f.url, id: f.id })), model: P.model || "auto", effort: P.effort || undefined, boost: P.boost || undefined, ephemeral: (needProject && eph) || undefined, agent: fixedAgent ? fixedAgent.slug : settings.agent || undefined, cwd: project && project.cwd, attachments, location });
     if (!text.startsWith("/")) { quotes.length = 0; paintQuotes(); }
     for (const f of going) { const i = files.indexOf(f); if (i >= 0) files.splice(i, 1); }
     const keepUrls = going.map((f) => f.url).filter(Boolean);   // vignettes affichées dans le fil : libérées plus tard
@@ -438,7 +443,7 @@ export function createComposer({ readOnly = false, needProject = false, onSend, 
     /** Bouton d'une réponse (bloc cbui « actions ») : envoie ce texte avec les réglages du compositeur. */
     sendText(text) {
       if (needProject && !project && !eph) { ta.value = text; grow(); valid(); toast("Choisissez d'abord un projet."); projectSheet((p) => { project = p; paintCtx(); }); return false; }
-      here().then((location) => onSend({ message: text, display: text, files: [], model: settings.model || "auto", effort: settings.effort || undefined, boost: settings.boost || undefined,
+      here().then((location) => onSend({ message: text, display: text, files: [], model: P.model || "auto", effort: P.effort || undefined, boost: P.boost || undefined,
         ephemeral: (needProject && eph) || undefined, agent: fixedAgent ? fixedAgent.slug : settings.agent || undefined, cwd: project && project.cwd, attachments: [], location }));
       return true;
     },
@@ -457,7 +462,7 @@ export function createComposer({ readOnly = false, needProject = false, onSend, 
       }));
       Promise.all([here(), up]).then(([location, got]) => {
         const ok = got.filter(Boolean);
-        onSend({ message: text, display: text, files: ok.map(({ name, kind, url }) => ({ name, kind, url })), voice: true, model: settings.model || "auto", effort: settings.effort || undefined, boost: settings.boost || undefined,
+        onSend({ message: text, display: text, files: ok.map(({ name, kind, url }) => ({ name, kind, url })), voice: true, model: P.model || "auto", effort: P.effort || undefined, boost: P.boost || undefined,
           ephemeral: (needProject && eph) || undefined, agent: fixedAgent ? fixedAgent.slug : settings.agent || undefined, cwd: project && project.cwd, attachments: ok.map((x) => x.id), location });
       });
       return true;
@@ -485,6 +490,9 @@ export function createComposer({ readOnly = false, needProject = false, onSend, 
       lastSent = null; paintFiles(); grow(); valid(); keepNow();
     },
     setProject(p) { project = p; paintCtx(); },
+    /** Réglages retenus de la conversation (modèle, effort, mode renforcé), ou le point de départ. Ne déclenche pas onPrefs. */
+    setPrefs(p) { const { at, ...rest } = cleanPrefs(p); P = { ...prefDefaults(), ...rest }; paintCtx(); },
+    getPrefs: () => ({ ...P }),
     /** Fil déjà lié à un agent (lu dans l'historique) : la pastille et le champ affichent son nom, et les envois restent avec lui. */
     lockAgent(a) {
       if (!a || !a.slug || (fixedAgent && fixedAgent.slug === a.slug)) return;
@@ -499,7 +507,10 @@ export function createComposer({ readOnly = false, needProject = false, onSend, 
 }
 
 // ---------------------------------------------------------------- sélecteurs
-export function modelSheet(draft, after) {
+/** Réglages par défaut (Réglages › Modèle et effort) : le point de départ des nouvelles conversations. */
+export const globalScope = { get: (k) => settings[k], set: (k, v) => setSetting(k, v), sub: "Point de départ des nouvelles conversations" };
+
+export function modelSheet(draft, after, scope = globalScope) {
   const body = el(`<div class="models">
     <div class="auto-card" id="auto-card"></div>
     <div class="model-grid" role="radiogroup" aria-label="Famille de modèle"></div>
@@ -514,7 +525,7 @@ export function modelSheet(draft, after) {
   const grid = $(".model-grid", body);
   const traits = { haiku: [3, 1], sonnet: [2, 2], opus: [1, 3] };
   const paintVersions = () => {
-    const m = settings.model || "auto", cat = state.catalog; const box = $("#ver-list", body); if (!box) return;
+    const m = scope.get("model") || "auto", cat = state.catalog; const box = $("#ver-list", body); if (!box) return;
     if (!cat) { box.innerHTML = `<p class="note">Versions indisponibles pour l'instant.</p>`; return; }
     const group = (title, list) => list.length ? `<p class="ver-h">${title}</p>` + list.map((x) => {
       const on = m === x.id, price = x.in != null ? `${x.in} / ${x.out} $ par M jetons` : "";
@@ -526,32 +537,32 @@ export function modelSheet(draft, after) {
     const ms = cat.models || [];
     box.innerHTML = group("Récentes", ms.filter((x) => x.status === "current")) + group("Précédentes", ms.filter((x) => x.status !== "current"))
       + `<p class="note">Un alias (Haiku, Sonnet, Opus) laisse Claude Code prendre la dernière version. Source : ${esc(cat.source || "catalogue")}.</p>`;
-    $$(".ver", box).forEach((b) => b.onclick = () => { haptic(6); setSetting("model", b.dataset.v); paint(); });
+    $$(".ver", box).forEach((b) => b.onclick = () => { haptic(6); scope.set("model", b.dataset.v); paint(); });
   };
   if (!state.catalog) api.catalog().then((c) => { set({ catalog: c }); paintVersions(); }).catch(() => paintVersions());
   const paint = () => {
-    const m = settings.model || "auto";
+    const m = scope.get("model") || "auto";
     const dots = (n, k) => `<span class="dots" aria-label="${k} ${n} sur 3">${[1, 2, 3].map((i) => `<i class="${i <= n ? "on" : ""}"></i>`).join("")}</span>`;
     grid.innerHTML = ["haiku", "sonnet", "opus"].map((id) => `<button type="button" role="radio" aria-checked="${m === id}" class="mcard ${MODEL_META[id].cls} ${m === id ? "on" : ""}" data-m="${id}">
       <span class="mcard-geo" aria-hidden="true"></span><b>${MODEL_META[id].name}</b><small>${MODEL_META[id].note}</small>
       <span class="trait">Vitesse ${dots(traits[id][0], "vitesse")}</span><span class="trait">Puissance ${dots(traits[id][1], "puissance")}</span></button>`).join("");
-    $$(".mcard", grid).forEach((b) => b.onclick = () => { haptic(6); setSetting("model", b.dataset.m); paint(); });
+    $$(".mcard", grid).forEach((b) => b.onclick = () => { haptic(6); scope.set("model", b.dataset.m); paint(); });
     paintVersions();
     const auto = $("#auto-card", body);
     auto.className = "auto-card" + (m === "auto" ? " on" : "");
     auto.innerHTML = `<button type="button" role="radio" aria-checked="${m === "auto"}" class="auto-btn">${icon("wand")}<span><b>Auto intelligent</b><small>Le routeur de ClaudyBot lit la demande et choisit modèle et effort. Il escalade si la tâche est difficile.</small></span><span class="switch ${m === "auto" ? "on" : ""}" aria-hidden="true"><i></i></span></button>
       <p class="route-preview mono" id="route" aria-live="polite">${draft ? "Analyse du brouillon…" : "Écrivez un message pour voir le choix du routeur."}</p>`;
-    $(".auto-btn", auto).onclick = () => { haptic(6); setSetting("model", m === "auto" ? "sonnet" : "auto"); paint(); };
+    $(".auto-btn", auto).onclick = () => { haptic(6); scope.set("model", m === "auto" ? "sonnet" : "auto"); paint(); };
     const ed = $("#eff", body); const dis = familyOf(m) === "haiku";
-    const effBtn = ([k, n], cls = "") => `<button type="button" role="radio" aria-checked="${(settings.effort || "") === k}" class="${cls} ${(settings.effort || "") === k ? "on" : ""}" data-e="${k}" ${dis ? "disabled" : ""}>${n}</button>`;
+    const effBtn = ([k, n], cls = "") => `<button type="button" role="radio" aria-checked="${(scope.get("effort") || "") === k}" class="${cls} ${(scope.get("effort") || "") === k ? "on" : ""}" data-e="${k}" ${dis ? "disabled" : ""}>${n}</button>`;
     ed.innerHTML = `${effBtn(["", "Auto"], "eff-auto")}<div class="seg">${EFFORTS.map((x) => effBtn(x)).join("")}</div>`;
-    $$("button", ed).forEach((b) => b.onclick = () => { haptic(4); setSetting("effort", b.dataset.e); paint(); });
+    $$("button", ed).forEach((b) => b.onclick = () => { haptic(4); scope.set("effort", b.dataset.e); paint(); });
     $("#eff-note", body).textContent = dis ? "Haiku ne prend pas de réglage d'effort." : "Plus d'effort : réponses plus réfléchies, plus lentes et plus coûteuses.";
     if (draft) api.route(draft).then((r) => { const x = $("#route", body); if (x) x.textContent = `Pour ce brouillon : ${MODEL_META[r.model]?.name || r.model} · effort ${effortName(r.effort) || r.effort}${r.class ? " · classe " + r.class : ""}`; }).catch(() => {});
   };
   paint();
-  paintBoosts(body);
-  sheet({ title: "Modèle", sub: "Famille, version précise, Auto ou mode renforcé", body, onClose: after });
+  paintBoosts(body, scope);
+  sheet({ title: "Modèle", sub: scope.sub, body, onClose: after });
 }
 
 export function agentSheet(after) {
@@ -603,11 +614,11 @@ export async function projectSheet(cb) {
 }
 
 // ---- Modes renforcés : UltraCode (officiel, violet, selon le compte) et Profond (ClaudyBot, jade, partout)
-async function paintBoosts(body) {
+async function paintBoosts(body, scope) {
   const box = $("#boost-list", body); if (!box) return;
   let M = null;
   try { M = await api.modes(); } catch { box.innerHTML = `<p class="note">Modes indisponibles sur ce serveur.</p>`; return; }
-  const U = M.ultracode || {}, cur = settings.boost || "";
+  const U = M.ultracode || {}, cur = scope.get("boost") || "";
   const uAcc = (U.accounts || []).filter((a) => a.ultracode);
   const uWhy = !U.available ? "Aucun compte n'y a accès (workflows désactivés ou forfait)." : !(U.usable || []).length ? (uAcc.map((a) => `${a.label} : ${a.quota}`).join(" ; ") || "Quota insuffisant.") : "";
   const opt = (id, cls, ic, name, desc, ok, why) => `<button type="button" role="radio" class="boost-opt ${cls} ${cur === id ? "on" : ""}" data-b="${id}" aria-checked="${cur === id}" ${ok ? "" : "disabled"}>
@@ -616,5 +627,5 @@ async function paintBoosts(body) {
   box.innerHTML = (U.available || cur === "ultracode" ? opt("ultracode", "b-ultra", "bolt", "UltraCode", `Workflows officiels de Claude Code : sous-agents en parallèle et vérification croisée. ${accTxt} Consomme beaucoup plus.`, (U.usable || []).length > 0, uWhy) : "")
     + opt("profond", "b-profond", "wand", "Profond · ClaudyBot", "Cinq rôles et leurs modèles : Éclaireur (Haiku), Architecte et Critique (Opus), Artisan et Vérificateur (Sonnet). Plan, exécution, vérification réelle, corrections. Pour tous les comptes.", true, "")
     + `<p class="note">Une question simple reçoit une réponse directe ; l'orchestration démarre pour les vraies tâches.</p>`;
-  $$(".boost-opt", box).forEach((b) => (b.onclick = () => { haptic(8); setSetting("boost", cur === b.dataset.b ? "" : b.dataset.b); paintBoosts(body); }));
+  $$(".boost-opt", box).forEach((b) => (b.onclick = () => { haptic(8); scope.set("boost", cur === b.dataset.b ? "" : b.dataset.b); paintBoosts(body, scope); }));
 }

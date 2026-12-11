@@ -185,7 +185,7 @@ def _post224(h, p, b, login, J):
         auth.audit("cloud-send", login=login, session=b.get("id"), chars=len(str(b.get("message") or "")))
         return cloud.send(b.get("id"), b.get("message"))
     if p == "/api/conv":
-        return conv.set_flags(b.get("ids"), **{k: b.get(k) for k in conv.FLAGS})
+        return conv.set_flags(b.get("ids"), prefs=b.get("prefs"), **{k: b.get(k) for k in conv.FLAGS})
     if p in ("/api/conv/trash", "/api/conv/restore"):
         sid = str(b.get("id") or "")
         auth.audit("conv-" + p.rsplit("/", 1)[1], login=login, session=sid)

@@ -150,6 +150,12 @@ def find_file(session_id):
 
 _hist = {}   # chemin -> {pos, size, items, shared} : lecture incrémentale (seules les lignes ajoutées sont relues)
 SHARE_TOOLS = ("SendUserFile",)
+# 2.29 : un fichier que Claude a lu, écrit ou cité dans cette conversation peut être affiché dans cette conversation (jamais un secret : engine.DENY)
+FILE_TOOLS = ("Read", "Write", "Edit", "MultiEdit", "NotebookEdit", "NotebookRead")
+_MENTION = re.compile(r"(?<![\w:/\\.])(?:[A-Za-z]:[\\/]|/)(?:[^\s\"'<>|*?`()\[\]]+[\\/])*[^\s\"'<>|*?`()\[\]\\/]+\."
+                      r"(?:png|jpe?g|gif|webp|avif|bmp|svg|pdf|mp4|webm|mov|mp3|wav|ogg|m4a|zip|7z|docx?|xlsx?|pptx?|csv|apk|html?|txt|md|json)\b", re.I)
+_SHARED_MAX = 20000
+IMG_MIMES = ("image/png", "image/jpeg", "image/gif", "image/webp")
 
 ASK_TOOL = "mcp__cbremote__agent_ask"
 
@@ -167,7 +173,12 @@ def user_text(txt):
         return (m.group(1) + " " + (a.group(1) if a else "")).strip()
     return s
 
-def _parse_line(d, off, items, shared, asks=None):
+def _remember(shared, path):
+    """Chemin absolu rendu affichable dans la conversation (relatif : ignoré, on ne sait pas d'où il part)."""
+    if isinstance(path, str) and path and os.path.isabs(path) and len(shared) < _SHARED_MAX:
+        shared.add(os.path.normcase(os.path.abspath(path)))
+
+def _parse_line(d, off, items, shared, asks=None, timg=None):
     t = d.get("type")
     if t not in ("user", "assistant") or d.get("isSidechain") or d.get("isMeta"):
         return
@@ -190,6 +201,9 @@ def _parse_line(d, off, items, shared, asks=None):
             txt = user_text(b["text"]) if t == "user" else b["text"]
             if txt:
                 items.append({"role": t, "kind": "text", "text": txt, "ts": ts})
+                if t == "assistant":   # fichiers cités dans la réponse : la conversation les affiche en cartes
+                    for m in _MENTION.finditer(txt.replace("\\\\", "\\")):
+                        _remember(shared, m.group(0))
         elif bt == "image" and t == "user" and (b.get("source") or {}).get("type") == "base64":
             items.append({"role": "user", "kind": "image", "ref": f"{off}.{bi}", "ts": ts,
                           "mime": (b.get("source") or {}).get("media_type") or "image/png"})
@@ -198,6 +212,10 @@ def _parse_line(d, off, items, shared, asks=None):
         elif bt == "tool_use":
             inp = b.get("input") or {}
             it = {"role": "assistant", "kind": "tool", "tool": b.get("name"), "text": json.dumps(inp, ensure_ascii=False)[:1500], "ts": ts}
+            if b.get("id"):
+                it["id"] = b["id"]
+            if b.get("name") in FILE_TOOLS and isinstance(inp, dict):
+                _remember(shared, inp.get("file_path") or inp.get("notebook_path"))
             if b.get("name") in SHARE_TOOLS and isinstance(inp, dict):   # fichiers que Claude a envoyés à Monsieur : affichés en pièces jointes
                 fl = [str(x) for x in (inp.get("files") or []) if isinstance(x, str)][:40]
                 it["files"] = fl; it["caption"] = str(inp.get("caption") or "")[:500]
@@ -217,12 +235,22 @@ def _parse_line(d, off, items, shared, asks=None):
                                       "text": str(a["reply"])[:30000], "conversation": a.get("conversation"), "ts": ts})
                 except (ValueError, AttributeError):
                     pass
-            items.append({"role": "tool", "kind": "tool_result", "text": (txt or "")[:1500], "ts": ts})
+            it = {"role": "tool", "kind": "tool_result", "text": (txt or "")[:1500], "ts": ts}
+            if b.get("tool_use_id"):
+                it["for"] = b["tool_use_id"]
+            if isinstance(rc, list):   # images renvoyées à Claude (lecture d'une image, capture d'écran) : exactement celles qu'il a analysées
+                refs = [f"{off}.{bi}.{k}" for k, x in enumerate(rc) if isinstance(x, dict) and x.get("type") == "image"
+                        and (x.get("source") or {}).get("type") == "base64" and (x.get("source") or {}).get("media_type") in IMG_MIMES][:8]
+                if refs:
+                    it["imgs"] = refs
+                    if timg is not None and b.get("tool_use_id") and len(timg) < _SHARED_MAX:
+                        timg[b["tool_use_id"]] = refs
+            items.append(it)
 
 def _load(f):
     st = f.stat(); k = str(f); e = _hist.get(k)
     if not e or st.st_size < e["pos"]:
-        e = {"pos": 0, "items": [], "shared": set(), "asks": set()}
+        e = {"pos": 0, "items": [], "shared": set(), "asks": set(), "timg": {}}
     if st.st_size > e["pos"]:
         with open(f, "rb") as h:
             h.seek(e["pos"]); data = h.read()
@@ -233,7 +261,7 @@ def _load(f):
                 if raw.strip():
                     try:
                         d = json.loads(raw.decode("utf-8", "replace"))
-                        _parse_line(d, off, e["items"], e["shared"], e["asks"])
+                        _parse_line(d, off, e["items"], e["shared"], e["asks"], e["timg"])
                         mdl = (d.get("message") or {}).get("model") if d.get("type") == "assistant" and not d.get("isSidechain") else None
                         if mdl and mdl.startswith("claude-"):
                             e["model"] = mdl   # modèle de la dernière réponse
@@ -289,19 +317,32 @@ def image_bytes(session_id, ref):
     """Image collée dans un message (bloc base64 du transcript) : (octets, type) ou None."""
     import base64, re as _re
     f = find_file(session_id)
-    m = _re.fullmatch(r"(\d+)\.(\d+)", ref or "")
-    if not f or not m:
+    if not f:
+        return None
+    t = _re.fullmatch(r"tool:([\w-]{6,80})\.(\d{1,2})", ref or "")
+    if t:   # image d'un résultat d'outil qui vient d'arriver (le direct ne connaît pas encore la place dans le fichier)
+        refs = _load(f)["timg"].get(t.group(1)) or []
+        k = int(t.group(2))
+        if k >= len(refs):
+            return None
+        ref = refs[k]
+    m = _re.fullmatch(r"(\d+)\.(\d+)(?:\.(\d+))?", ref or "")
+    if not m:
         return None
     with open(f, "rb") as h:
         h.seek(int(m.group(1))); line = h.readline(64 * 1024 * 1024)
     try:
         d = json.loads(line.decode("utf-8", "replace"))
         b = ((d.get("message") or {}).get("content") or [])[int(m.group(2))]
+        if m.group(3) is not None:   # image dans le résultat d'un outil
+            if b.get("type") != "tool_result" or not isinstance(b.get("content"), list):
+                return None
+            b = b["content"][int(m.group(3))]
         src = b.get("source") or {}
         if b.get("type") != "image" or src.get("type") != "base64":
             return None
         mime = src.get("media_type") or "image/png"
-        if mime not in ("image/png", "image/jpeg", "image/gif", "image/webp"):
+        if mime not in IMG_MIMES:
             return None
         return base64.b64decode(src.get("data") or ""), mime
     except Exception:

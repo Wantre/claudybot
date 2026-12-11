@@ -24,6 +24,12 @@ export async function loadFlags() {
 
 export const flagsOf = (id) => (cache && cache.flags[id]) || {};
 
+/** Met à jour la copie en mémoire d'une conversation, sans attendre le PC (réglages propres à la conversation, 2.29). */
+export function patchFlags(id, f) {
+  cache = cache || { flags: {}, sections: [] };
+  cache.flags[id] = { ...(cache.flags[id] || {}), ...f };
+}
+
 export async function setFlags(id, f) {
   if (api.mode !== "live") {
     for (const [k, key] of [["pinned", "pinned"], ["archived", "archived"]]) {
