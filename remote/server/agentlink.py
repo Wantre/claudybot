@@ -29,6 +29,7 @@ AUTO_ALLOW = {"mcp__cbremote__browser_look", "mcp__cbremote__browser_scroll", "m
               "mcp__cbremote__geo_search", "mcp__cbremote__geo_route", "mcp__cbremote__trajet",
               # bureau : ces outils posent eux-mêmes la question (ou le prêt de Monsieur la couvre)
               *("mcp__cbremote__desktop_" + x for x in ("look", "click", "type", "key", "scroll")),
+              *("mcp__cbremote__phone_" + x for x in ("look", "tap", "swipe", "type", "key")),
               # artefacts : une page gardée sur ce PC, visible par Monsieur seul — rien à approuver
               "mcp__cbremote__artifact_publish"}
 ASK_WAIT = 1800       # une question à Monsieur attend 30 min au plus
@@ -578,6 +579,32 @@ def desktop_op(body, parent):
     _log(action=tool, by=who, run=parent.id, allowed=True, ok=not res.get("error"))
     return res
 
+def phone_op(body, parent):
+    """Outils phone_* : le téléphone prêté pendant un appel. « Tout autoriser » ne s'applique jamais ici."""
+    from remote.server import phone
+    tool = str(body.get("tool") or "")
+    if not phone.public()["active"]:
+        return phone.missing()
+    args = {k: body.get(k) for k in ("x", "y", "x2", "y2", "long", "text", "key")}
+    try:
+        ask, title, detail = phone.question(tool, args)
+    except (KeyError, TypeError, ValueError):
+        return {"error": "outil inconnu ou demande incomplète"}
+    who = parent.meta.get("agent") or "Claude"
+    if title and parent.meta.get("policy") == "ask":
+        ask = True
+    if ask:
+        e = _wait_user(parent, "ask", {"question": f"{who} veut {title}", "detail": detail, "red": None, "options": ["Autoriser", "Refuser"], "multi": False, "custom": False}, timeout=180)
+        ans = e["answer"] if e["decision"] == "answered" else None
+        if (ans if isinstance(ans, str) else (ans or [""])[0]) != "Autoriser":
+            _log(action=tool, by=who, run=parent.id, allowed=False)
+            return {"error": "Monsieur a refusé (ou n'a pas répondu)." if ans else "Pas de réponse de Monsieur : rien n'a été fait."}
+    elif title:
+        runs.emit_up(parent, {"t": "perm_auto", "tool": "mcp__cbremote__" + tool, "input": f"{title} : {detail}"[:300], "why": "téléphone prêté, mode libre"})
+    res = phone.run(tool, args)
+    _log(action=tool, by=who, run=parent.id, allowed=True, ok=not res.get("error"))
+    return res
+
 def browser_op(body, parent):
     """Outils browser_* : le navigateur de l'agent du tour (profil séparé), jamais celui d'un autre."""
     from remote.server import browser
@@ -625,6 +652,8 @@ def handle(body, port):
         return browser_op(body, parent)
     if act == "desktop":
         return desktop_op(body, parent)
+    if act == "phone":
+        return phone_op(body, parent)
     if act == "artifact":
         from remote.server import artifacts
         try:

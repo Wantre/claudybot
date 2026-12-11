@@ -14,6 +14,7 @@ import { mascotSVG } from "../mascot.js";
 import { md, diffHTML, highlight } from "../md.js";
 import { MODEL_META, effortName } from "./common.js";
 import { createComposer } from "./composer.js";
+import { createNotes } from "../notes.js";
 import { openContextSheet } from "./contexte.js";
 import { cb, fmtTok } from "../claudy/api.js";
 import { item, thumbHTML, openViewer, download, kindOf } from "../media.js";
@@ -138,6 +139,7 @@ function toolBody(name, input) {
 export async function render(root, { params, query, setBar }) {
   const isNew = params[0] === "new";
   let sid = isNew ? null : params[0]; curSid = sid;
+  let notes = null, activeCall = null;   // mode Notes (2.26)
   let session = null, run = null, closeStream = null, live = null, turn = null, t0 = 0, readOnly = false, cwd = query.get("cwd") || null;
   root.classList.add("chat-screen");
   root.innerHTML = `<div class="chat-scroll" id="cs"><div class="thread" id="thread" role="log" aria-label="Conversation" aria-live="polite">${isNew ? "" : skeleton(3, "msg")}</div></div>
@@ -451,6 +453,7 @@ export async function render(root, { params, query, setBar }) {
         if (ev.session_id && (!sid || (forkNext && ev.session_id !== sid))) {   // nouvelle conversation, ou copie qui prend la suite
           const copy = !!sid; sid = ev.session_id; curSid = sid; history.replaceState(null, "", `#/chat/${encodeURIComponent(sid)}`);
           if (copy) toast("Vous êtes dans la copie.");
+          notes?.open();
           if (convStyle) setFlags(sid, { style: convStyle }).catch(() => {});
         }
         forkNext = false;
@@ -642,7 +645,7 @@ export async function render(root, { params, query, setBar }) {
   const agentQ = query.get("agent") ? { slug: query.get("agent"), name: query.get("agentName") || query.get("agent") } : null;
   const draftId = (id) => `${pcName()}|${id || "new:" + (query.get("group") || query.get("agent") || query.get("cwd") || (query.get("eph") ? "eph" : ""))}`;
   const composer = createComposer({
-    readOnly: false, needProject: isNew && !cwd && !query.get("group"), fixedAgent: agentQ, ephemeral: !!query.get("eph"),
+    readOnly: false, needProject: isNew && !cwd && !query.get("group"), fixedAgent: agentQ, ephemeral: !!query.get("eph"), sessionId: () => sid,
     onSend: async (b) => {
       if ((run || sending) && !b.voice) { holdBack(b); return; }
       sendGen++; sending = true;
@@ -675,11 +678,12 @@ export async function render(root, { params, query, setBar }) {
     },
     onCall: async () => {
       const { startCall } = await import("../call.js");
-      startCall({
+      activeCall = startCall({
         title: () => $("#title")?.textContent || "Claude",
         who: () => (agentInfo ? { slug: agentInfo.slug, name: agentInfo.name, avatar: agentInfo.avatar || (state.agents || []).find((a) => a.slug === agentInfo.slug)?.avatar || null } : null),
         sid: () => sid, running: () => !!run,
-        send: (text) => composer.sendVoice(text),
+        send: (text, images) => composer.sendVoice(text, images),
+        notes,
         cancel: async () => { if (run) await api.cancel(run).catch(() => {}); },
         hook: (fn) => { callHook = fn; },
       });
@@ -692,9 +696,22 @@ export async function render(root, { params, query, setBar }) {
     onLocal: (k) => {
       if (k === "new") location.hash = "#/chat/new";
       if (k === "memory") location.hash = "#/memoire";
+      if (k === "capture") shotToNote();
       if (k === "stop") composer.el.querySelector("#stop")?.click();
     },
   });
+  // Mode Notes (2.26) : la carte vit au-dessus du champ, avec ou sans appel en cours.
+  async function shotToNote() {
+    if (activeCall?.on) return activeCall.capture();
+    const { captureToNote } = await import("../capture.js");
+    return captureToNote(notes);
+  }
+  notes = createNotes({
+    composer: composer.el, key: () => draftId(sid),
+    send: (text, files) => composer.sendWith(text, files),
+    capture: () => shotToNote(),
+  });
+  notes.open();
   let speaker = null;
   const dropQuotes = setupQuotes({
     thread, scroller: cs,

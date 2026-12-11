@@ -176,6 +176,8 @@ export const Live = {
   usage: () => req("GET", "/api/usage"),
   limits: (refresh) => req("GET", "/api/limits" + (refresh ? "?refresh=1" : ""), { timeout: 45000 }),
   callAsk: (session_id, question) => req("POST", "/api/call/ask", { body: { session_id, question } }),
+  enhance: (text, session) => req("POST", "/api/enhance", { body: { text, session }, timeout: 100000 }),
+  cleanNote: (text) => req("POST", "/api/note", { body: { text }, timeout: 100000 }),
   limitsAccounts: (refresh) => req("GET", "/api/limits/accounts" + (refresh ? "?refresh=1" : ""), { timeout: 60000 }),
   models: () => req("GET", "/api/models"),
   tasks: () => req("GET", "/api/tasks").then((d) => d.tasks),
@@ -230,6 +232,7 @@ export const Live = {
 
 // ---------------------------------------------------------------- facade
 // Les écrans n'appellent que `api.*`. `api.demoOnly` liste ce qui n'existe pas encore côté serveur (plus rien depuis la v2.1).
+const tidy = (t) => { const s = String(t).trim(); return s.charAt(0).toUpperCase() + s.slice(1) + (/[.!?…:]$/.test(s) ? "" : "."); };
 export const api = {
   mode: "demo",           // "live" | "demo"
   me: null,
@@ -284,6 +287,9 @@ export const api = {
   modes: () => (api.mode === "live" ? req("GET", "/api/modes", { timeout: 20000 }) : Promise.resolve({ ultracode: { available: false, accounts: [], usable: [] }, profond: { available: true } })),
   limits: (r) => (api.mode === "live" ? Live.limits(r) : Promise.resolve(demoLimits())),
   callAsk: (s, q) => (api.mode === "live" ? Live.callAsk(s, q) : Promise.reject(new Error("démo"))),
+  // démo : même geste, sans modèle (majuscule et point)
+  enhance: (t, s) => (api.mode === "live" ? Live.enhance(t, s) : new Promise((ok) => setTimeout(() => ok({ text: tidy(t) }), 900))),
+  cleanNote: (t) => (api.mode === "live" ? Live.cleanNote(t) : new Promise((ok) => setTimeout(() => ok({ text: tidy(t) }), 500))),
   // 2.20 : pages, duel, échanges entre agents, santé, nouveautés, forge. Les pages restent sur le PC qui sert l'app (pc: null).
   lab: ((live) => ({
     pages: live(() => req("GET", "/api/pages", { pc: null, fresh: true }).then((d) => d.pages)),

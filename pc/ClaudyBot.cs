@@ -15,6 +15,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
+using System.Web.Script.Serialization;
 using System.Windows.Forms;
 using Microsoft.Win32;
 using Microsoft.Web.WebView2.Core;
@@ -420,7 +421,236 @@ namespace ClaudyBot
     }
 
     // ------------------------------------------------------------------ assistant d'installation
-    sealed class SetupForm : Form
+    // ------------------------------------------------------------------ la barre de titre dessinée par ClaudyBot (2.26)
+    /// <summary>Barre du haut : icône, nom, réduire, agrandir, fermer. Le reste de sa surface laisse passer la souris vers la
+    /// fenêtre, qui la traite comme une barre de titre : déplacement, double-clic, ancrage de Windows et menu système restent.</summary>
+    sealed class TitleBar : Control
+    {
+        public const int BaseHeight = 36;
+        public int Hover = -1;          // 0 réduire, 1 agrandir, 2 fermer
+        int pressed = -1;
+        public bool Active = true;
+        readonly bool canMax;
+        Image logo;
+
+        public TitleBar(bool canMaximize, Icon icon)
+        {
+            canMax = canMaximize;
+            Dock = DockStyle.Top;
+            Height = BaseHeight;
+            BackColor = Theme.Paper;
+            ForeColor = Theme.Ink;
+            AccessibleName = "Barre de titre de ClaudyBot";
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+            try { logo = new Icon(icon, 32, 32).ToBitmap(); } catch (ArgumentException) { logo = null; }
+        }
+
+        float Zoom { get { return Height / (float)BaseHeight; } }
+        int Wide { get { return (int)Math.Round(46 * Zoom); } }
+
+        public Rectangle Button(int i)
+        {
+            if (i == 1 && !canMax) return Rectangle.Empty;
+            int fromRight = i == 2 ? 1 : i == 1 ? 2 : (canMax ? 3 : 2);
+            return new Rectangle(Width - fromRight * Wide, 0, Wide, Height);
+        }
+
+        public int Hit(Point p)
+        {
+            for (int i = 0; i < 3; i++) if (Button(i).Contains(p)) return i;
+            return -1;
+        }
+
+        public void Paintwork(Color back)
+        {
+            BackColor = back;
+            ForeColor = back.GetBrightness() < 0.5f ? Color.FromArgb(241, 230, 222) : Theme.Ink;
+            Invalidate();
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            float z = Zoom;
+            g.Clear(BackColor);
+            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+            Color ink = Active ? ForeColor : Color.FromArgb(130, ForeColor);
+            float x = 12 * z;
+            if (logo != null) { g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic; g.DrawImage(logo, x, (Height - 18 * z) / 2, 18 * z, 18 * z); x += 26 * z; }
+            using (var font = new Font("Georgia", 13F * z, GraphicsUnit.Pixel))
+            using (var brush = new SolidBrush(ink))
+                g.DrawString("ClaudyBot", font, brush, x, (Height - font.GetHeight(g)) / 2);
+            bool maximized = FindForm() != null && FindForm().WindowState == FormWindowState.Maximized;
+            for (int i = 0; i < 3; i++)
+            {
+                var r = Button(i);
+                if (r.IsEmpty) continue;
+                bool over = Hover == i;
+                Color line = ink;
+                if (over)
+                {
+                    Color fill = i == 2 ? Color.FromArgb(196, 43, 28) : Color.FromArgb(pressed == i ? 46 : 28, ForeColor);
+                    using (var b = new SolidBrush(fill)) g.FillRectangle(b, r);
+                    if (i == 2) line = Color.White;
+                }
+                float cx = r.X + r.Width / 2f, cy = r.Y + r.Height / 2f, h = 5 * z;
+                using (var pen = new Pen(line, Math.Max(1f, 1.1f * z)))
+                {
+                    if (i == 0) g.DrawLine(pen, cx - h, cy, cx + h, cy);
+                    else if (i == 2) { g.DrawLine(pen, cx - h, cy - h, cx + h, cy + h); g.DrawLine(pen, cx + h, cy - h, cx - h, cy + h); }
+                    else if (!maximized) g.DrawRectangle(pen, cx - h, cy - h, 2 * h, 2 * h);
+                    else
+                    {
+                        float d = 2.5f * z;
+                        g.DrawRectangle(pen, cx - h, cy - h + d, 2 * h - d, 2 * h - d);
+                        g.DrawLines(pen, new[] { new PointF(cx - h + d, cy - h + d), new PointF(cx - h + d, cy - h), new PointF(cx + h, cy - h), new PointF(cx + h, cy + h - d), new PointF(cx + h - d, cy + h - d) });
+                    }
+                }
+            }
+        }
+
+        public void Press(int i) { pressed = i; Invalidate(); }
+        public void Point_(int i) { if (Hover != i) { Hover = i; Invalidate(); } }
+        public int Pressed { get { return pressed; } }
+
+        public void Act(int i)
+        {
+            var form = FindForm();
+            if (form == null) return;
+            if (i == 0) form.WindowState = FormWindowState.Minimized;
+            else if (i == 1) form.WindowState = form.WindowState == FormWindowState.Maximized ? FormWindowState.Normal : FormWindowState.Maximized;
+            else if (i == 2) form.Close();
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e) { Point_(Hit(e.Location)); base.OnMouseMove(e); }
+        protected override void OnMouseLeave(EventArgs e) { pressed = -1; Point_(-1); base.OnMouseLeave(e); }
+        protected override void OnMouseDown(MouseEventArgs e) { if (e.Button == MouseButtons.Left) Press(Hit(e.Location)); base.OnMouseDown(e); }
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            int was = pressed;
+            Press(-1);
+            if (e.Button == MouseButtons.Left && was >= 0 && Hit(e.Location) == was) Act(was);
+            base.OnMouseUp(e);
+        }
+
+        protected override void WndProc(ref Message m)
+        {
+            // hors des boutons (et sur « agrandir », pour le menu d'ancrage de Windows 11) : c'est à la fenêtre de répondre
+            if (m.Msg == 0x84)
+            {
+                var p = PointToClient(new Point(unchecked((short)(long)m.LParam), unchecked((short)((long)m.LParam >> 16))));
+                int i = Hit(p);
+                var form = FindForm();
+                bool edge = form != null && form.WindowState == FormWindowState.Normal && form.FormBorderStyle == FormBorderStyle.Sizable && p.Y < 6 * Zoom;
+                if (i < 0 || i == 1 || (edge && i != 2)) { m.Result = (IntPtr)(-1); return; }
+            }
+            base.WndProc(ref m);
+        }
+    }
+
+    /// <summary>Fenêtre sans la barre de titre de Windows : la zone cliente monte jusqu'en haut, les bords restent ceux du système
+    /// (redimensionnement, ombre, coins arrondis, ancrage).</summary>
+    class FramedForm : Form
+    {
+        protected TitleBar bar;
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct RECT { public int Left, Top, Right, Bottom; }
+        [DllImport("user32.dll")] static extern int GetSystemMetrics(int index);
+        [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+        [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr h);
+
+        protected void Frame(bool canMaximize)
+        {
+            bar = new TitleBar(canMaximize, Icon);
+            Controls.Add(bar);
+        }
+
+        protected int Dpi
+        {
+            get { try { return (int)GetDpiForWindow(Handle); } catch (EntryPointNotFoundException) { return 96; } }
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            SetWindowPos(Handle, IntPtr.Zero, 0, 0, 0, 0, 0x0027);   // recalculer le cadre : taille, position et plan inchangés
+        }
+
+        // fenêtre à taille fixe : Windows Forms l'a calculée avec une barre de titre qui n'existe pas
+        protected override void OnLoad(EventArgs e)
+        {
+            base.OnLoad(e);
+            if (FormBorderStyle != FormBorderStyle.Sizable) Height -= SystemInformation.CaptionHeight + SystemInformation.FixedFrameBorderSize.Height;
+        }
+
+        protected override void OnActivated(EventArgs e) { if (bar != null) { bar.Active = true; bar.Invalidate(); } base.OnActivated(e); }
+        protected override void OnDeactivate(EventArgs e) { if (bar != null) { bar.Active = false; bar.Invalidate(); } base.OnDeactivate(e); }
+        // Windows Forms rajoute la hauteur d'une barre de titre qui n'existe pas au retour de l'état agrandi ou réduit :
+        // on remet la taille d'avant.
+        Size usual;
+        FormWindowState was = FormWindowState.Normal;
+        bool settling;
+
+        protected override void OnResize(EventArgs e)
+        {
+            if (bar != null) bar.Invalidate();
+            base.OnResize(e);
+            var now = WindowState;
+            if (now == FormWindowState.Normal && !settling)
+            {
+                if (was == FormWindowState.Normal) usual = Size;
+                else if (!usual.IsEmpty && IsHandleCreated)
+                {
+                    settling = true;
+                    BeginInvoke((Action)delegate { if (WindowState == FormWindowState.Normal) Size = usual; settling = false; });
+                }
+            }
+            was = now;
+        }
+
+        protected override void WndProc(ref Message m)
+        {
+            const int NCCALCSIZE = 0x83, NCHITTEST = 0x84, NCMOUSEMOVE = 0xA0, NCLBUTTONDOWN = 0xA1, NCLBUTTONUP = 0xA2, NCMOUSELEAVE = 0x2A2;
+            const int MAXBUTTON = 9, CAPTION = 2, CLIENT = 1;
+            if (m.Msg == NCCALCSIZE && m.WParam != IntPtr.Zero)
+            {
+                var before = (RECT)Marshal.PtrToStructure(m.LParam, typeof(RECT));
+                base.WndProc(ref m);
+                var after = (RECT)Marshal.PtrToStructure(m.LParam, typeof(RECT));
+                // agrandie, la fenêtre dépasse de l'écran de l'épaisseur du cadre : on la rend au contenu
+                after.Top = before.Top + (WindowState == FormWindowState.Maximized ? GetSystemMetrics(33) + GetSystemMetrics(92) : 0);
+                Marshal.StructureToPtr(after, m.LParam, false);
+                return;
+            }
+            if (bar != null && bar.IsHandleCreated)
+            {
+                if (m.Msg == NCHITTEST)
+                {
+                    base.WndProc(ref m);
+                    if ((int)m.Result != CLIENT) return;
+                    var p = bar.PointToClient(new Point(unchecked((short)(long)m.LParam), unchecked((short)((long)m.LParam >> 16))));
+                    if (p.Y >= bar.Height || p.Y < 0) return;
+                    float z = bar.Height / (float)TitleBar.BaseHeight;
+                    if (WindowState == FormWindowState.Normal && FormBorderStyle == FormBorderStyle.Sizable && p.Y < 6 * z && bar.Hit(p) != 2)
+                    {
+                        m.Result = (IntPtr)(p.X < 12 * z ? 13 : p.X > bar.Width - 12 * z ? 14 : 12);   // coin haut gauche, haut droit, haut
+                        return;
+                    }
+                    m.Result = (IntPtr)(bar.Hit(p) == 1 ? MAXBUTTON : CAPTION);
+                    return;
+                }
+                if (m.Msg == NCMOUSEMOVE) bar.Point_((long)m.WParam == MAXBUTTON ? 1 : -1);
+                if (m.Msg == NCMOUSELEAVE) bar.Point_(-1);
+                if ((m.Msg == NCLBUTTONDOWN || m.Msg == 0xA3) && (long)m.WParam == MAXBUTTON) { bar.Press(1); return; }
+                if (m.Msg == NCLBUTTONUP && (long)m.WParam == MAXBUTTON) { bool was = bar.Pressed == 1; bar.Press(-1); if (was) bar.Act(1); return; }
+            }
+            base.WndProc(ref m);
+        }
+    }
+
+    sealed class SetupForm : FramedForm
     {
         public bool OpenApp;
         readonly Label[] state = new Label[3];
@@ -440,7 +670,7 @@ namespace ClaudyBot
             Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
             AutoScaleDimensions = new SizeF(96F, 96F);
             AutoScaleMode = AutoScaleMode.Dpi;
-            ClientSize = new Size(600, 560);
+            ClientSize = new Size(600, 560 + TitleBar.BaseHeight);
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
@@ -448,6 +678,7 @@ namespace ClaudyBot
             ForeColor = Theme.Ink;
             Font = new Font("Segoe UI", 10F);
 
+            Frame(false);
             bool update = Setup.Installed;
             Add(new Label { Text = update ? "Mettre ClaudyBot à jour" : "Installer ClaudyBot", Font = new Font("Georgia", 22F), AutoSize = true }, 32, 24);
             Add(new Label { Text = update ? "Version " + Setup.InstalledVersion() + " installée. Vos données ne sont pas touchées." : "Claude Code de ce PC, sur ce PC et sur votre téléphone. Sans compte en plus.",
@@ -506,7 +737,7 @@ namespace ClaudyBot
             FormClosing += delegate(object s, FormClosingEventArgs e) { if (busy) e.Cancel = true; };
         }
 
-        void Add(Control c, int x, int y) { c.Location = new Point(x, y); Controls.Add(c); }
+        void Add(Control c, int x, int y) { c.Location = new Point(x, y + TitleBar.BaseHeight); Controls.Add(c); }
 
         static void Style(Button b, string text, bool primary)
         {
@@ -585,12 +816,368 @@ namespace ClaudyBot
         }
     }
 
+    // ------------------------------------------------------------------ Copilote (2.26) : capture d'écran et barre d'appel
+    static class Win
+    {
+        [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+        public delegate bool EnumProc(IntPtr h, IntPtr l);
+        [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc cb, IntPtr l);
+        [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+        [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
+        [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int command);
+        [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr h, int index);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder s, int max);
+        [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+        [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+        [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")] public static extern bool SetWindowDisplayAffinity(IntPtr h, uint affinity);
+        [DllImport("user32.dll")] public static extern bool RegisterHotKey(IntPtr h, int id, uint modifiers, uint key);
+        [DllImport("user32.dll")] public static extern bool UnregisterHotKey(IntPtr h, int id);
+        [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr h, int attribute, out RECT r, int size);
+        [DllImport("dwmapi.dll", EntryPoint = "DwmGetWindowAttribute")] public static extern int DwmGetWindowFlag(IntPtr h, int attribute, out int value, int size);
+        [DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr h, int attribute, ref int value, int size);
+        [DllImport("dwmapi.dll")] public static extern int DwmFlush();
+        public const uint HiddenFromCapture = 0x11;
+    }
+
+    static class ScreenShot
+    {
+        // jamais montrés à Claude : gestionnaires de mots de passe, fenêtres de sécurité de Windows, banques
+        static readonly Regex Secret = new Regex("^(keepass|keepassxc|1password|bitwarden|dashlane|lastpass|enpass|nordpass|protonpass|roboform|consent|credentialuibroker|lockapp|logonui)", RegexOptions.IgnoreCase);
+        static readonly Regex SecretTitle = new Regex("mot de passe|password|passkey|clé d.accès|banque|\\bbank|paypal|sécurité windows|windows security|contrôle de compte|keepass|bitwarden|1password|gestionnaire d.identification|credential manager", RegexOptions.IgnoreCase);
+
+        class Seen { public Rectangle Box; public string Title; public string App; public bool Overlay; }
+
+        /// <summary>Les fenêtres visibles des autres programmes, de la plus haute à la plus basse.</summary>
+        static List<Seen> Visible()
+        {
+            var list = new List<Seen>();
+            uint mine = (uint)Process.GetCurrentProcess().Id;
+            Win.EnumWindows(delegate(IntPtr h, IntPtr l)
+            {
+                if (!Win.IsWindowVisible(h) || Win.IsIconic(h)) return true;
+                int cloaked;
+                if (Win.DwmGetWindowFlag(h, 14, out cloaked, 4) == 0 && cloaked != 0) return true;
+                if ((Win.GetWindowLong(h, -20) & 0x20) != 0) return true;   // calque traversé par la souris : ne couvre rien
+                uint pid;
+                Win.GetWindowThreadProcessId(h, out pid);
+                if (pid == mine) return true;
+                Win.RECT r;
+                if (Win.DwmGetWindowAttribute(h, 9, out r, 16) != 0 && !Win.GetWindowRect(h, out r)) return true;
+                if (r.Right - r.Left < 8 || r.Bottom - r.Top < 8) return true;
+                var s = new StringBuilder(512);
+                Win.GetWindowText(h, s, s.Capacity);
+                string app = "";
+                try { using (var p = Process.GetProcessById((int)pid)) app = p.ProcessName; }
+                catch (ArgumentException) { }
+                catch (InvalidOperationException) { }
+                list.Add(new Seen { Box = Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom), Title = s.ToString(), App = app, Overlay = (Win.GetWindowLong(h, -20) & 0x88) != 0 });
+                return true;
+            }, IntPtr.Zero);
+            return list;
+        }
+
+        /// <summary>L'écran sur lequel la personne travaille : la fenêtre active, sinon la première derrière ClaudyBot
+        /// (les petits outils posés toujours devant ne comptent pas).</summary>
+        static Screen Pick(List<Seen> seen)
+        {
+            var front = Win.GetForegroundWindow();
+            uint pid;
+            Win.GetWindowThreadProcessId(front, out pid);
+            if (front != IntPtr.Zero && pid != (uint)Process.GetCurrentProcess().Id) return Screen.FromHandle(front);
+            foreach (var w in seen)
+                if (!w.Overlay && w.Title.Length > 0 && w.App != "explorer" && w.Box.Width > 200 && w.Box.Height > 150) return Screen.FromRectangle(w.Box);
+            return Screen.FromPoint(Cursor.Position);
+        }
+
+        public static byte[] Take(out int masked)
+        {
+            masked = 0;
+            var seen = Visible();
+            var area = Pick(seen).Bounds;
+            using (var shot = new Bitmap(area.Width, area.Height, System.Drawing.Imaging.PixelFormat.Format24bppRgb))
+            {
+                using (var g = Graphics.FromImage(shot))
+                {
+                    g.CopyFromScreen(area.Location, Point.Empty, area.Size);
+                    using (var covered = new Region(Rectangle.Empty))
+                    using (var black = new SolidBrush(Color.Black))
+                        foreach (var w in seen)
+                        {
+                            var box = Rectangle.Intersect(w.Box, area);
+                            if (box.IsEmpty) continue;
+                            if (Secret.IsMatch(w.App) || SecretTitle.IsMatch(w.Title))
+                                using (var part = new Region(box))
+                                {
+                                    part.Exclude(covered);   // seulement ce qui se voit
+                                    if (!part.IsEmpty(g))
+                                    {
+                                        part.Translate(-area.X, -area.Y);
+                                        g.FillRegion(black, part);
+                                        masked++;
+                                    }
+                                }
+                            covered.Union(box);
+                        }
+                }
+                double f = Math.Min(1.0, 1920.0 / Math.Max(area.Width, area.Height));
+                using (var small = new Bitmap(shot, new Size((int)(area.Width * f), (int)(area.Height * f))))
+                using (var bytes = new MemoryStream())
+                {
+                    var jpeg = Array.Find(System.Drawing.Imaging.ImageCodecInfo.GetImageEncoders(), c => c.MimeType == "image/jpeg");
+                    var quality = new System.Drawing.Imaging.EncoderParameters(1);
+                    quality.Param[0] = new System.Drawing.Imaging.EncoderParameter(System.Drawing.Imaging.Encoder.Quality, 86L);
+                    small.Save(bytes, jpeg, quality);
+                    return bytes.ToArray();
+                }
+            }
+        }
+    }
+
+    /// <summary>Un bouton rond de la barre d'appel, dessiné ; un vrai bouton pour l'accessibilité.</summary>
+    sealed class BarButton : Button
+    {
+        public readonly string Code;
+        public bool On, Off;
+        bool hover;
+
+        public BarButton(string code, string name)
+        {
+            Code = code;
+            AccessibleName = name;
+            Text = "";
+            Name = "bar-" + code;
+            TabStop = false;
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
+            SetStyle(ControlStyles.Selectable, false);
+            Cursor = Cursors.Hand;
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { hover = false; Invalidate(); base.OnMouseLeave(e); }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.Clear(Parent.BackColor);
+            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            var cream = Color.FromArgb(246, 236, 228);
+            Color fill = Code == "end" ? Color.FromArgb(hover ? 216 : 199, hover ? 88 : 72, 54)
+                : Off ? Color.FromArgb(86, 40, 32) : On ? cream : Color.FromArgb(hover ? 40 : 0, 255, 255, 255);
+            Color ink = Code == "end" ? Color.White : Off ? Color.FromArgb(240, 138, 116) : On ? Theme.Ink : cream;
+            float side = Math.Min(Width, Height) - 2;
+            using (var b = new SolidBrush(fill)) g.FillEllipse(b, (Width - side) / 2, (Height - side) / 2, side, side);
+            float k = side / 38f;
+            g.TranslateTransform(Width / 2f - 10 * k, Height / 2f - 10 * k);
+            g.ScaleTransform(k, k);
+            using (var p = new Pen(ink, 1.6f))
+            {
+                p.StartCap = p.EndCap = System.Drawing.Drawing2D.LineCap.Round;
+                p.LineJoin = System.Drawing.Drawing2D.LineJoin.Round;
+                Draw(g, p);
+            }
+        }
+
+        void Draw(Graphics g, Pen p)
+        {
+            switch (Code)
+            {
+                case "mute":
+                    g.DrawArc(p, 7.5f, 2, 5, 5, 180, 180); g.DrawLine(p, 7.5f, 4.5f, 7.5f, 9.5f); g.DrawLine(p, 12.5f, 4.5f, 12.5f, 9.5f); g.DrawArc(p, 7.5f, 7, 5, 5, 0, 180);
+                    g.DrawArc(p, 4.5f, 4, 11, 11, 15, 150); g.DrawLine(p, 10, 15, 10, 18);
+                    if (Off) g.DrawLine(p, 3.5f, 3, 16.5f, 17);
+                    break;
+                case "notes":
+                    g.DrawPolygon(p, new[] { new PointF(3.5f, 16.5f), new PointF(4.5f, 12.5f), new PointF(13.5f, 3.5f), new PointF(16.5f, 6.5f), new PointF(7.5f, 15.5f) });
+                    g.DrawLine(p, 11.5f, 5.5f, 14.5f, 8.5f);
+                    break;
+                case "shot":
+                    g.DrawLines(p, new[] { new PointF(2.5f, 6), new PointF(6, 6), new PointF(7.5f, 3.5f), new PointF(12.5f, 3.5f), new PointF(14, 6), new PointF(17.5f, 6), new PointF(17.5f, 16.5f), new PointF(2.5f, 16.5f), new PointF(2.5f, 6) });
+                    g.DrawEllipse(p, 7, 8, 6, 6);
+                    break;
+                case "screen":
+                    g.DrawRectangle(p, 2.5f, 3.5f, 15, 10); g.DrawLine(p, 10, 13.5f, 10, 16.5f); g.DrawLine(p, 6.5f, 16.5f, 13.5f, 16.5f);
+                    break;
+                case "app":
+                    g.DrawLines(p, new[] { new PointF(8.5f, 4), new PointF(4, 4), new PointF(4, 16), new PointF(16, 16), new PointF(16, 11.5f) });
+                    g.DrawLine(p, 10, 10, 16, 4); g.DrawLines(p, new[] { new PointF(11.5f, 4), new PointF(16, 4), new PointF(16, 8.5f) });
+                    break;
+                case "end":
+                    g.DrawBezier(p, 2.5f, 12, 6, 7, 14, 7, 17.5f, 12);
+                    g.DrawLine(p, 2.5f, 12, 5, 13.8f); g.DrawLine(p, 17.5f, 12, 15, 13.8f);
+                    g.DrawLine(p, 5, 13.8f, 6.8f, 10); g.DrawLine(p, 15, 13.8f, 13.2f, 10);
+                    break;
+            }
+        }
+    }
+
+    /// <summary>La barre de l'appel, au-dessus des autres fenêtres : elle ne prend jamais le clavier et n'apparaît pas sur les captures.</summary>
+    sealed class CallBar : Form
+    {
+        public event Action<string> Pressed;
+        readonly List<BarButton> buttons = new List<BarButton>();
+        readonly System.Windows.Forms.Timer frames = new System.Windows.Forms.Timer();
+        readonly ToolTip tips = new ToolTip();
+        string title = "Claude", status = "", mood = "listen";
+        bool muted;
+        long since;
+        float level, shown, phase;
+        float scale = 1;
+        Point grab;
+        const string Place = @"Software\ClaudyBot";
+
+        protected override bool ShowWithoutActivation { get { return true; } }
+        protected override CreateParams CreateParams
+        {
+            get { var p = base.CreateParams; p.ExStyle |= 0x08000000 | 0x80 | 0x8; return p; }
+        }
+
+        public CallBar()
+        {
+            Text = "ClaudyBot, appel en cours";
+            Name = "ClaudyBotCallBar";
+            FormBorderStyle = FormBorderStyle.None;
+            ShowInTaskbar = false;
+            TopMost = true;
+            StartPosition = FormStartPosition.Manual;
+            BackColor = Color.FromArgb(31, 21, 16);
+            DoubleBuffered = true;
+            AutoScaleMode = AutoScaleMode.None;
+            using (var g = Graphics.FromHwnd(IntPtr.Zero)) scale = g.DpiX / 96f;
+            Add("mute", "Couper le micro (Ctrl+Alt+M)");
+            Add("notes", "Mode Notes (Ctrl+Alt+N)");
+            Add("shot", "Capture d'écran (Ctrl+Alt+S)");
+            Add("screen", "Partager l'écran");
+            Add("app", "Ouvrir ClaudyBot");
+            Add("end", "Raccrocher");
+            Size = new Size(S(446), S(58));
+            for (int i = 0; i < buttons.Count; i++)
+            {
+                buttons[i].Size = new Size(S(42), S(42));
+                buttons[i].Location = new Point(S(184) + i * S(42) + (i == 5 ? S(4) : 0), S(8));
+            }
+            frames.Interval = 60;
+            frames.Tick += delegate
+            {
+                phase += 0.35f;
+                shown += ((mood == "listen" && !muted ? level : 0) - shown) * 0.35f;
+                level *= 0.86f;
+                Invalidate(new Rectangle(0, 0, S(182), Height));
+            };
+            MouseDown += delegate(object s, MouseEventArgs e) { if (e.Button == MouseButtons.Left) grab = e.Location; };
+            MouseMove += delegate(object s, MouseEventArgs e) { if (e.Button == MouseButtons.Left) Location = new Point(Left + e.X - grab.X, Top + e.Y - grab.Y); };
+            MouseUp += delegate { Keep(); };
+            VisibleChanged += delegate { frames.Enabled = Visible; };
+            Put();
+        }
+
+        int S(int v) { return (int)Math.Round(v * scale); }
+
+        void Add(string code, string name)
+        {
+            var b = new BarButton(code, name);
+            b.Click += delegate { if (Pressed != null) Pressed(code); };
+            tips.SetToolTip(b, name);
+            buttons.Add(b);
+            Controls.Add(b);
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            int round = 2;
+            Win.DwmSetWindowAttribute(Handle, 33, ref round, 4);   // coins arrondis (Windows 11)
+            Win.SetWindowDisplayAffinity(Handle, Win.HiddenFromCapture);
+        }
+
+        void Put()
+        {
+            var area = Screen.PrimaryScreen.WorkingArea;
+            var at = new Point(area.Left + (area.Width - Width) / 2, area.Bottom - Height - S(18));
+            using (var k = Registry.CurrentUser.OpenSubKey(Place))
+            {
+                var v = k == null ? null : k.GetValue("CallBar") as string;
+                var p = v == null ? null : v.Split(',');
+                int x, y;
+                if (p != null && p.Length == 2 && int.TryParse(p[0], out x) && int.TryParse(p[1], out y))
+                    foreach (var s in Screen.AllScreens)
+                        if (s.WorkingArea.Contains(new Rectangle(x, y, Width, Height))) at = new Point(x, y);
+            }
+            Location = at;
+        }
+
+        void Keep()
+        {
+            using (var k = Registry.CurrentUser.CreateSubKey(Place)) k.SetValue("CallBar", Left + "," + Top);
+        }
+
+        public void Update(string name, string text, string state, bool mute, bool notes, bool share, long start)
+        {
+            title = name; status = text; mood = state; muted = mute; since = start;
+            foreach (var b in buttons)
+            {
+                if (b.Code == "mute") { b.Off = mute; b.AccessibleName = (mute ? "Rouvrir le micro" : "Couper le micro") + " (Ctrl+Alt+M)"; tips.SetToolTip(b, b.AccessibleName); }
+                if (b.Code == "notes") b.On = notes;
+                if (b.Code == "screen") { b.On = share; b.AccessibleName = share ? "Arrêter le partage d'écran" : "Partager l'écran"; tips.SetToolTip(b, b.AccessibleName); }
+                b.Invalidate();
+            }
+            Invalidate();
+        }
+
+        public void Hear(float v) { level = Math.Max(level, Math.Max(0, Math.Min(1, v))); }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+            var dot = muted ? Color.FromArgb(240, 138, 116) : mood == "speak" ? Color.FromArgb(246, 178, 127) : mood == "work" || mood == "think" ? Color.FromArgb(232, 178, 90) : Color.FromArgb(153, 171, 123);
+            using (var b = new SolidBrush(dot))
+                for (int i = 0; i < 4; i++)
+                {
+                    float wave = muted ? 0 : mood == "speak" ? (float)Math.Abs(Math.Sin(phase + i * 0.9)) : mood == "listen" ? shown * (0.55f + 0.45f * (float)Math.Abs(Math.Sin(phase * 1.4 + i))) : (float)Math.Max(0, Math.Sin(phase - i * 0.8)) * 0.45f;
+                    float h = S(5) + wave * S(24), x = S(14) + i * S(7);
+                    using (var path = new System.Drawing.Drawing2D.GraphicsPath())
+                    {
+                        float w = S(4), y = Height / 2f - h / 2;
+                        path.AddArc(x, y, w, w, 180, 180);
+                        path.AddArc(x, y + h - w, w, w, 0, 180);
+                        path.CloseFigure();
+                        g.FillPath(b, path);
+                    }
+                }
+            long s = Math.Max(0, (long)(DateTime.UtcNow - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalMilliseconds - since) / 1000;
+            using (var bold = new Font("Segoe UI", 9.5f, FontStyle.Bold))
+            using (var small = new Font("Segoe UI", 8.5f))
+            using (var cream = new SolidBrush(Color.FromArgb(246, 236, 228)))
+            using (var soft = new SolidBrush(Color.FromArgb(176, 156, 144)))
+            using (var cut = new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
+            {
+                string clock = (s / 60) + ":" + (s % 60).ToString("00");
+                float wide = g.MeasureString(clock, small).Width;
+                g.DrawString(title, bold, cream, new RectangleF(S(46), S(11), S(136) - wide, S(20)), cut);
+                g.DrawString(clock, small, soft, S(182) - wide, S(12));
+                g.DrawString(status, small, soft, new RectangleF(S(46), S(30), S(136), S(18)), cut);
+            }
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) { frames.Dispose(); tips.Dispose(); }
+            base.Dispose(disposing);
+        }
+    }
+
     // ------------------------------------------------------------------ la fenêtre de l'application
-    sealed class AppForm : Form
+    sealed class AppForm : FramedForm
     {
         readonly WebView2 web = new WebView2();
         readonly Label wait = new Label();
         const string Place = @"Software\ClaudyBot";
+        // Copilote : l'appel annoncé par la page, la barre hors de la fenêtre, les raccourcis le temps de l'appel
+        CallBar callBar;
+        bool calling, capturing;
+        readonly System.Windows.Forms.Timer follow = new System.Windows.Forms.Timer();
 
         public AppForm()
         {
@@ -612,13 +1199,118 @@ namespace ClaudyBot
             web.DefaultBackgroundColor = Theme.Paper;
             Controls.Add(web);
             Controls.Add(wait);
+            Frame(true);
             Shown += delegate { Start(); };
-            FormClosing += delegate { Remember(); };
+            FormClosing += delegate { Remember(); EndCall(); };
+            follow.Interval = 300;
+            follow.Tick += delegate { SyncBar(); };
+        }
+
+        void Script(object message)
+        {
+            if (IsDisposed || web.CoreWebView2 == null) return;
+            var json = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
+            web.CoreWebView2.ExecuteScriptAsync("window.__cbHost&&window.__cbHost(" + json.Serialize(message) + ")");
+        }
+
+        void Bar(string action) { Script(new Dictionary<string, object> { { "t", "bar" }, { "a", action } }); }
+
+        void SyncBar()
+        {
+            if (!calling || callBar == null) return;
+            bool front = Win.GetForegroundWindow() == Handle && WindowState != FormWindowState.Minimized;
+            if (front == callBar.Visible) callBar.Visible = !front;
+        }
+
+        void Call(string text)
+        {
+            Dictionary<string, object> m;
+            try { m = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(text); }
+            catch (ArgumentException) { return; }
+            catch (InvalidOperationException) { return; }
+            object v;
+            if (m == null || !m.TryGetValue("on", out v) || !(v is bool)) return;
+            if (!(bool)v) { EndCall(); return; }
+            if (callBar == null)
+            {
+                callBar = new CallBar();
+                callBar.Pressed += delegate(string code) { if (code == "app") Surface(); else Bar(code); };
+            }
+            if (!calling)
+            {
+                calling = true;
+                // Ctrl+Alt+M, N, S : seulement pendant l'appel ; un raccourci déjà pris par un autre programme reste au sien
+                for (int i = 0; i < 3; i++) Win.RegisterHotKey(Handle, i + 1, 0x4000 | 0x2 | 0x1, "MNS"[i]);
+                follow.Start();
+            }
+            Func<string, string> str = key => { object o; return m.TryGetValue(key, out o) && o != null ? o.ToString() : ""; };
+            Func<string, bool> yes = key => { object o; return m.TryGetValue(key, out o) && o is bool && (bool)o; };
+            long t0;
+            long.TryParse(str("t0"), out t0);
+            callBar.Update(str("name"), str("text"), str("state"), yes("muted"), yes("notes"), yes("share"), t0);
+            SyncBar();
+        }
+
+        void EndCall()
+        {
+            if (!calling && callBar == null) return;
+            calling = false;
+            follow.Stop();
+            for (int i = 1; i <= 3; i++) Win.UnregisterHotKey(Handle, i);
+            if (callBar != null) { callBar.Dispose(); callBar = null; }
+        }
+
+        /// <summary>Une capture demandée par la page : ClaudyBot en est exclu le temps de la prise.</summary>
+        void Shot(string id)
+        {
+            if (!Regex.IsMatch(id, "^[A-Za-z0-9-]{1,40}$")) return;
+            var answer = new Dictionary<string, object> { { "t", "shot" }, { "id", id } };
+            if (capturing) { answer["error"] = "Une capture est déjà en cours."; Script(answer); return; }
+            capturing = true;
+            try
+            {
+                bool hidden = Win.SetWindowDisplayAffinity(Handle, Win.HiddenFromCapture);
+                if (hidden) { Win.DwmFlush(); Thread.Sleep(70); Win.DwmFlush(); }
+                try
+                {
+                    int masked;
+                    answer["data"] = Convert.ToBase64String(ScreenShot.Take(out masked));
+                    answer["mime"] = "image/jpeg";
+                    answer["masked"] = masked;
+                }
+                finally { if (hidden) Win.SetWindowDisplayAffinity(Handle, 0); }
+            }
+            catch (System.ComponentModel.Win32Exception) { answer["error"] = "Windows refuse la capture (écran verrouillé ?)."; }
+            catch (ExternalException) { answer["error"] = "Capture impossible."; }
+            finally { capturing = false; }
+            Script(answer);
+        }
+
+        void Tint(Color c)
+        {
+            BackColor = c;
+            wait.BackColor = c;
+            bar.Paintwork(c);
+        }
+
+        protected override void OnShown(EventArgs e)
+        {
+            Fit();
+            base.OnShown(e);
+        }
+
+        void Fit() { bar.Height = (int)Math.Round(TitleBar.BaseHeight * Dpi / 96.0); }
+
+        protected override void WndProc(ref Message m)
+        {
+            base.WndProc(ref m);
+            if (m.Msg == 0x02E0 && bar != null) Fit();   // autre écran, autre échelle
+            if (m.Msg == 0x0312 && calling) Bar(new[] { "mute", "notes", "shot" }[Math.Max(0, Math.Min(2, (int)m.WParam - 1))]);
         }
 
         public void Surface()
         {
-            if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+            if (WindowState == FormWindowState.Minimized) Win.ShowWindow(Handle, 9);   // retrouve la taille d'avant, agrandie comprise
             Show();
             Activate();
         }
@@ -685,10 +1377,33 @@ namespace ClaudyBot
             }
             var core = web.CoreWebView2;
             core.Settings.IsStatusBarEnabled = false;
+            // la page de ClaudyBot, et elle seule : couleur de la barre de titre, et pendant un appel capture et barre flottante
+            core.WebMessageReceived += delegate(object s, CoreWebView2WebMessageReceivedEventArgs a)
+            {
+                if (!Local(a.Source)) return;
+                string text;
+                try { text = a.TryGetWebMessageAsString(); } catch (ArgumentException) { return; }
+                text = text ?? "";
+                if (Page(a.Source))
+                {
+                    float heard;
+                    if (text.StartsWith("shot:")) { Shot(text.Substring(5)); return; }
+                    if (text.StartsWith("call:") && text.Length < 2000) { Call(text.Substring(5)); return; }
+                    if (text.StartsWith("lvl:") && float.TryParse(text.Substring(4), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out heard)) { if (callBar != null) callBar.Hear(heard); return; }
+                    if (text == "front") { Surface(); return; }
+                }
+                var hit = Regex.Match(text, "^bar:#([0-9a-fA-F]{6})$");
+                if (hit.Success) Tint(Color.FromArgb(unchecked((int)(0xFF000000u | Convert.ToUInt32(hit.Groups[1].Value, 16)))));
+            };
+            await core.AddScriptToExecuteOnDocumentCreatedAsync("if(location.hostname==='127.0.0.1')window.__cbHostVersion=226;");
+            await core.AddScriptToExecuteOnDocumentCreatedAsync(
+                "addEventListener('DOMContentLoaded',()=>{const m=document.querySelector('meta[name=\"theme-color\"]');if(!m||!window.chrome.webview)return;"
+                + "const s=()=>window.chrome.webview.postMessage('bar:'+m.content);new MutationObserver(s).observe(m,{attributes:true});s();});");
             core.NewWindowRequested += delegate(object s, CoreWebView2NewWindowRequestedEventArgs a) { a.Handled = true; Outside(a.Uri); };
             core.NavigationStarting += delegate(object s, CoreWebView2NavigationStartingEventArgs a)
             {
                 if (!Local(a.Uri)) { a.Cancel = true; Outside(a.Uri); }
+                else EndCall();   // page rechargée : l'appel n'existe plus
             };
             core.NavigationCompleted += delegate { web.Visible = true; wait.Visible = false; };
             core.Navigate(Setup.Url);
@@ -700,6 +1415,12 @@ namespace ClaudyBot
             if (!Uri.TryCreate(uri, UriKind.Absolute, out u)) return false;
             if (u.Scheme == "about" || u.Scheme == "data" || u.Scheme == "blob") return true;
             return u.Host == "127.0.0.1" && u.Port == Setup.Port;
+        }
+
+        static bool Page(string uri)
+        {
+            Uri u;
+            return Uri.TryCreate(uri, UriKind.Absolute, out u) && u.Scheme == "http" && u.Host == "127.0.0.1" && u.Port == Setup.Port;
         }
 
         /// <summary>Les liens vers l'extérieur s'ouvrent dans le navigateur habituel, web seulement.</summary>

@@ -13,8 +13,9 @@ def _bad(J, e):
 def stop_all(why, quiet=False):
     """Arrêt global de ce PC : fenêtres reprises, tours de Claude interrompus, navigateurs des agents fermés.
     Seuls nos propres processus sont arrêtés ; le terminal de Monsieur et ses programmes ne sont pas touchés."""
-    from remote.server import runs, browser, desktop
+    from remote.server import runs, browser, desktop, phone
     lent = desktop.stop(why, quiet=quiet)["stopped"]
+    phone.stop(why)
     turns = sum(1 for r in list(runs.RUNS.values()) if not r.done and runs.cancel(r.id))
     closed = 0
     for s in browser.sessions():
@@ -130,6 +131,9 @@ def get(h, p, q, login, J):
     if p == "/api/safebox":
         from remote.server import safebox
         return J(safebox.status()) or True
+    if p == "/api/phone":
+        from remote.server import phone
+        return J(phone.public()) or True
     if p in ("/api/desktop", "/api/desktop/windows", "/api/desktop/frame"):
         from remote.server import desktop
         try:
@@ -207,6 +211,14 @@ def post(h, p, b, login, J):
             return J({"error": str(e)}, 400) or True
         if out is not None:
             return J(out) or True
+    if p in ("/api/enhance", "/api/note"):   # 2.26 : réécritures par un modèle rapide, sans outils
+        from remote.server import polish
+        try:
+            out = polish.enhance(b.get("text"), b.get("session")) if p == "/api/enhance" else polish.note(b.get("text"))
+        except ValueError as e:
+            return J({"error": str(e)}, 400) or True
+        auth.audit("polish", login=login, kind=p[5:], ok="text" in out)
+        return J(out) or True
     if p == "/api/artifacts" or p.startswith("/api/artifacts/"):
         from remote.server import artifacts, pages
         try:
@@ -225,6 +237,31 @@ def post(h, p, b, login, J):
             return J({"error": str(e).strip("'\"")}, 404) or True
         except ValueError as e:
             return J({"error": str(e)}, 400) or True
+    if p.startswith("/api/phone/"):   # 2.26 : contrôle du téléphone pendant un appel
+        from remote.server import phone
+        act = p.rsplit("/", 1)[1]
+        if act == "next":
+            return J(phone.next_command(b.get("token"), 20)) or True
+        if act == "result":
+            return J(phone.answer(b.get("token"), str(b.get("id") or ""), b.get("result"))) or True
+        if act == "stop":
+            auth.audit("phone-stop", login=login)
+            return J(phone.stop("arrêté depuis l'application")) or True
+        if act != "start":
+            return False
+        key = f"telephone|{login}|{h.ip()}"   # le PIN est redemandé, comme pour le bureau
+        if auth.rate_limited(key):
+            return J({"error": "trop d'essais, réessayez dans 15 min"}, 429) or True
+        if not auth.check_pin(str(b.get("pin") or "")):
+            auth.note_failure(key)
+            auth.audit("phone-pin-fail", login=login, ip=h.ip())
+            return J({"error": "PIN incorrect"}, 403) or True
+        try:
+            out = phone.start(b.get("minutes"), b.get("mode"), b.get("device"), login)
+        except (ValueError, TypeError) as e:
+            return _bad(J, e)
+        auth.audit("phone-start", login=login)
+        return J(out) or True
     if p == "/api/stop-all":
         return J(stop_all("tout arrêter depuis l'application", quiet=True)) or True
     if p.startswith("/api/desktop/"):

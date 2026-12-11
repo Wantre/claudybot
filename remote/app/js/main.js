@@ -161,7 +161,7 @@ async function watch() {
   }
   watchT = setTimeout(watch, 20000);
 }
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { maybeAutoLock(); watch(); } else markActive(); });
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { if (!document.querySelector(".call")) maybeAutoLock(); watch(); } else markActive(); });
 addEventListener("online", () => set({ online: true })); addEventListener("offline", () => set({ online: false }));
 ["pointerdown", "keydown"].forEach((t) => addEventListener(t, markActive, { passive: true }));
 

@@ -10,6 +10,7 @@ import { saveDraft, loadDraft, dropDraft } from "../drafts.js";
 import { createListener } from "../speech.js";
 import { addInputs, bindAddInputs, openAddMenu } from "../addmenu.js";
 import { quoteBlock } from "../quote.js";
+import { attachPolish } from "../polish.js";
 
 export const SLASH = [
   { cmd: "/nouveau", desc: "Nouvelle conversation", local: "new" },
@@ -18,6 +19,7 @@ export const SLASH = [
   { cmd: "/pc", desc: "Changer de PC", local: "pc" },
   { cmd: "/arreter", desc: "Arrêter le tour en cours", local: "stop" },
   { cmd: "/memoire", desc: "Ouvrir la mémoire", local: "memory" },
+  { cmd: "/capture", desc: "Capture d'écran jointe à la note", local: "capture" },
   { cmd: "/review", desc: "Revue du code modifié", pass: true },
   { cmd: "/init", desc: "Créer ou mettre à jour CLAUDE.md", pass: true },
   { cmd: "/compact", desc: "Résumer le contexte de la session", pass: true },
@@ -27,7 +29,7 @@ export const SLASH = [
 const MAX_BODY = 180_000; // le serveur refuse les corps > 200 000 octets
 const MAX_ATT = 10;
 
-export function createComposer({ readOnly = false, needProject = false, onSend, onStop, onLocal, onCall = null, fixedAgent = null, ephemeral = false }) {
+export function createComposer({ readOnly = false, needProject = false, onSend, onStop, onLocal, onCall = null, fixedAgent = null, ephemeral = false, sessionId = () => null }) {
   // fixedAgent : conversation avec un agent précis (écran Agents) — l'agent ne se change pas au milieu du fil.
   const c = el(`<form class="composer" novalidate>
     <div class="palette" id="palette" role="listbox" aria-label="Commandes" hidden></div>
@@ -55,6 +57,7 @@ export function createComposer({ readOnly = false, needProject = false, onSend, 
     </div>
   </form>`);
   const ta = $("#msg", c), send = $("#send", c), stop = $("#stop", c), pal = $("#palette", c);
+  let polish = null;   // bouton ✨ (polish.js)
   const quotes = [];   // passages cités, envoyés en tête du message
   const paintQuotes = () => {
     const box = c.querySelector("#q-chips"); box.hidden = !quotes.length; box.innerHTML = "";
@@ -127,6 +130,7 @@ export function createComposer({ readOnly = false, needProject = false, onSend, 
     send.hidden = show || (run && empty);
     c.classList.toggle("typed", !empty);
     send.setAttribute("aria-label", run ? "Envoyer après ce tour" : "Envoyer");
+    polish?.refresh();
   };
 
   // ---- palette
@@ -338,6 +342,7 @@ export function createComposer({ readOnly = false, needProject = false, onSend, 
     try { await submit(); } finally { sending = false; }
   });
   const submit = async () => {
+    polish?.settle();
     let text = ta.value.trim();
     const sl = SLASH.find((s) => s.local && text === s.cmd); if (sl) { ta.value = ""; return runLocal(sl.local); }
     if (needProject && !project && !eph) { toast("Choisissez d'abord un projet."); return projectSheet((p) => { project = p; paintCtx(); }); }
@@ -372,7 +377,7 @@ export function createComposer({ readOnly = false, needProject = false, onSend, 
     for (const f of going) { const i = files.indexOf(f); if (i >= 0) files.splice(i, 1); }
     const keepUrls = going.map((f) => f.url).filter(Boolean);   // vignettes affichées dans le fil : libérées plus tard
     setTimeout(() => keepUrls.forEach((u) => URL.revokeObjectURL(u)), 10 * 60 * 1000);
-    ta.value = ""; paintFiles(); grow(); valid();
+    ta.value = ""; polish?.reset(); paintFiles(); grow(); valid();
     clearTimeout(keepT); keepT = 0; if (draftKey) dropDraft(draftKey);
   };
 
@@ -381,6 +386,7 @@ export function createComposer({ readOnly = false, needProject = false, onSend, 
   row.addEventListener("scroll", fade, { passive: true });
   if (window.ResizeObserver) new ResizeObserver(fade).observe(row);
   new MutationObserver(fade).observe(row, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden"] });
+  if (!readOnly) polish = attachPolish({ composer: c, field: $(".field", c), ta, session: sessionId, changed: () => { grow(); valid(); keep(); } });
   paintCtx(); valid();
   return {
     el: c, focus: () => ta.focus(), setText: (t) => { ta.value = t; grow(); valid(); },
@@ -409,10 +415,28 @@ export function createComposer({ readOnly = false, needProject = false, onSend, 
       try { await locate(); locOn = true; paintCtx(); return true; } catch (e) { toast(`${e.message} Message envoyé sans position.`, { kind: "err" }); return false; }
     },
     /** Mode Appel : envoie une phrase dite, avec les réglages du compositeur (modèle, agent, projet). false si un projet manque. */
-    sendVoice(text) {
+    sendVoice(text, images = []) {   // images : l'écran partagé au moment de la phrase
       if (needProject && !project && !eph) { toast("Choisissez d'abord un projet."); projectSheet((p) => { project = p; paintCtx(); }); return false; }
-      here().then((location) => onSend({ message: text, display: text, files: [], voice: true, model: settings.model || "auto", effort: settings.effort || undefined, boost: settings.boost || undefined,
-        ephemeral: (needProject && eph) || undefined, agent: fixedAgent ? fixedAgent.slug : settings.agent || undefined, cwd: project && project.cwd, attachments: [], location }));
+      const up = Promise.all(images.map(async (blob) => {
+        const name = `ecran-${stamp()}.${blob.type === "image/jpeg" ? "jpg" : "png"}`;
+        try { const r = await api.upload(name, await b64(blob)); return r?.id ? { id: r.id, name, kind: "image", url: URL.createObjectURL(blob) } : null; }
+        catch { toast("L'écran n'a pas pu être joint.", { kind: "err" }); return null; }
+      }));
+      Promise.all([here(), up]).then(([location, got]) => {
+        const ok = got.filter(Boolean);
+        onSend({ message: text, display: text, files: ok.map(({ name, kind, url }) => ({ name, kind, url })), voice: true, model: settings.model || "auto", effort: settings.effort || undefined, boost: settings.boost || undefined,
+          ephemeral: (needProject && eph) || undefined, agent: fixedAgent ? fixedAgent.slug : settings.agent || undefined, cwd: project && project.cwd, attachments: ok.map((x) => x.id), location });
+      });
+      return true;
+    },
+    /** Envoie un texte préparé (note de l'appel) avec ses images, par le chemin habituel. */
+    async sendWith(text, list = []) {
+      if (readOnly || sending) { toast("Un message est déjà en cours d'envoi."); return false; }
+      if (needProject && !project && !eph) { toast("Choisissez d'abord un projet."); projectSheet((p) => { project = p; paintCtx(); }); return false; }
+      if (files.length + list.length > MAX_ATT) { toast("10 pièces jointes au plus : retirez-en."); return false; }
+      if (list.length) await addFiles(list);
+      ta.value = [ta.value.trim(), text].filter(Boolean).join("\n\n"); grow(); valid();
+      c.requestSubmit();
       return true;
     },
     stopDictation: () => { if (recOn) stopRec(); },

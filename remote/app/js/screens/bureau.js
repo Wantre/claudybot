@@ -17,20 +17,26 @@ export async function render(root, { setBar }) {
     <div id="bd">${skeleton(3)}</div>
     <section class="bd-all"><button type="button" class="btn ghost" id="bd-all">${icon("stop")}Tout arrêter sur ce PC</button>
     <p class="note">Reprend les fenêtres, interrompt les tours de Claude en cours et ferme les navigateurs des agents. Vos programmes ne sont pas fermés.</p></section></div></div>`;
-  const box = $("#bd", root);
-  let alive = true, st = null, list = null, built = "", frameTimer = 0, shown = null;
-  const pick = new Set();
-  let minutes = 15, mode = "demander";
-
+  let desk = null;
   $("#bd-all", root).onclick = async () => {
     haptic(20);
     if (!(await confirmSheet({ title: "Tout arrêter ?", text: "Les tours de Claude en cours sur ce PC sont interrompus.", ok: "Tout arrêter", danger: true }))) return;
     try {
       const r = await cb.stopAll();
       toast(`Arrêté. Tours : ${r.turns}, navigateurs : ${r.browsers}${r.desktop ? ", fenêtres reprises" : ""}.`);
-      built = ""; list = null; await refresh(true);
+      await desk?.reset();
     } catch (e) { toast(e.message, { kind: "err" }); }
   };
+  desk = mountDesk($("#bd", root), { intro: $("#bd-intro", root) });
+  await desk.ready;
+  return { leave: desk.leave };
+}
+
+/** Le prêt de fenêtres, posé dans n'importe quel cadre : l'écran Bureau ou la feuille ouverte pendant un appel. */
+export function mountDesk(box, { intro = null, onState = null } = {}) {
+  let alive = true, st = null, list = null, built = "", frameTimer = 0, shown = null;
+  const pick = new Set();
+  let minutes = 15, mode = "demander";
 
   async function refresh(withList) {
     st = await cb.desktop();
@@ -104,7 +110,8 @@ export async function render(root, { setBar }) {
     if (!alive) return;
     if (!st.supported) { box.innerHTML = `<p class="note">Le contrôle du bureau fonctionne sur les PC Windows seulement.</p>`; return; }
     const sig = st.active ? `on:${st.id}` : "off";
-    $("#bd-intro", root).hidden = st.active;   // pendant un prêt, l'image d'abord
+    if (intro) intro.hidden = st.active;   // pendant un prêt, l'image d'abord
+    onState?.(st);
     if (built !== sig) { built = sig; st.active ? active() : idle(); }
     if (!st.active) return;
     $("#bd-left", box).textContent = `Prêt en cours, encore ${clock(st.left)}. ${st.mode === "libre" ? "Sans question." : "Chaque geste est demandé."}`;
@@ -117,7 +124,7 @@ export async function render(root, { setBar }) {
     $("#bd-log", box).innerHTML = [...st.log].reverse().map((l) => `<li><time>${new Date(l.ts * 1000).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" })}</time><span>${esc(l.text)}</span></li>`).join("");
   }
 
-  try { await refresh(true); } catch (e) { box.innerHTML = `<p class="note" role="alert">${esc(e.status === 404 ? "ClaudyBot n'est pas à jour sur ce PC." : e.message)}</p>`; }
+  const ready = refresh(true).catch((e) => { box.innerHTML = `<p class="note" role="alert">${esc(e.status === 404 ? "ClaudyBot n'est pas à jour sur ce PC." : e.message)}</p>`; });
   const poll = setInterval(() => { if (alive && !document.hidden && st) refresh().catch(() => {}); }, 2000);
-  return { leave: () => { alive = false; clearTimeout(frameTimer); clearInterval(poll); } };
+  return { ready, reset: () => { built = ""; list = null; return refresh(true); }, leave: () => { alive = false; clearTimeout(frameTimer); clearInterval(poll); } };
 }

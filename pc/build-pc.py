@@ -43,7 +43,7 @@ def build(src, version, out):
         (t / "version.txt").write_text(version, encoding="ascii")
         out.parent.mkdir(parents=True, exist_ok=True)
         res = [(core, core.name), (forms, forms.name), (loader, loader.name), (t / "payload.zip", "payload.zip"), (t / "version.txt", "version.txt")]
-        refs = [core, forms, "System.dll", "System.Core.dll", "System.Drawing.dll", "System.Windows.Forms.dll", "System.IO.Compression.dll", "System.IO.Compression.FileSystem.dll"]
+        refs = [core, forms, "System.dll", "System.Core.dll", "System.Drawing.dll", "System.Windows.Forms.dll", "System.IO.Compression.dll", "System.IO.Compression.FileSystem.dll", "System.Web.Extensions.dll"]
         cmd = [str(FRAMEWORK / "csc.exe"), "/nologo", "/target:winexe", "/platform:x64", "/optimize+", "/utf8output", f"/out:{out}",
                f"/win32manifest:{HERE / 'app.manifest'}", f"/win32icon:{icon}",
                *[f"/reference:{r}" for r in refs], *[f"/resource:{f},{n}" for f, n in res], str(t / "ClaudyBot.cs")]

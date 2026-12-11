@@ -17,7 +17,7 @@ from remote.server import claudy_ext, agenthome, pinsync, convsync, agentlink, m
 
 APP = ROOT / "remote" / "app"          # real UI (designer)
 TESTC = ROOT / "remote" / "testclient"  # minimal test client
-VERSION = "2.25.0"
+VERSION = "2.26.0"
 EFFORTS = ["low", "medium", "high", "xhigh", "max"]
 SENT = {}   # envois récents identifiés par l'app (file hors ligne) -> réponse déjà donnée
 MODELS = [{"id": "auto", "label": "Auto (routeur)"}, {"id": "haiku", "label": "Haiku — rapide"},
@@ -210,6 +210,9 @@ def _occupied():
     """Ce qui interdit un redémarrage automatique, en plus d'un tour de Claude."""
     if desktop.public().get("active"):
         return "une fenêtre est prêtée à Claude"
+    from remote.server import phone
+    if phone.public()["active"]:
+        return "un téléphone est prêté à Claude"
     from remote.server import conpty
     written = sum(t.base + len(t.buf) for t in list(conpty.SESSIONS.values()) if not t.done)
     busy, _pty_seen[0] = written != _pty_seen[0] and written > 0, written

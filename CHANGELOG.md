@@ -4,6 +4,21 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), ver
 
 ## [Non publié]
 
+## [2.26.0] — 2026-12-11
+Serveur 2.26.0, APK 1.13.0.
+
+### Ajouté
+- **Copilote pendant l'appel** : partage d'écran (chaque phrase part avec une capture), prêt du PC ou du téléphone Android avec le PIN, rendu au raccrochage.
+- **Mode Notes** : dictez, Claude remet chaque passage au propre au-dessus du champ ; les captures restent liées au passage ; envoi au fil quand vous voulez.
+- **Captures annotées** façon ShareX (formes, flèches, crayon, texte, bulles, numéros d'étape, surligneur, flou, pixelisation, recadrage), avec une légende écrite pour Claude. Bouton, menu « + » et `/capture`.
+- **Barre d'appel hors de l'application** (Windows et Android) : micro, notes, capture, écran, raccrocher ; raccourcis Ctrl+Alt+M, N, S sur PC.
+- **Bouton ✨** : réécrit la demande en mieux, avec animation et retour au texte d'origine.
+- **Logiciel Windows** : barre de titre aux couleurs de ClaudyBot.
+
+### Sécurité
+- Le prêt du téléphone demande le PIN, dure 30 minutes au plus et pose une question à chaque geste (mode « libre » au choix). L'application Android refuse d'elle-même les champs de mot de passe ou de paiement, les banques, les gestionnaires de mots de passe, les réglages et ClaudyBot.
+- Les fenêtres de mots de passe et de banque sont noircies sur les captures.
+
 ## [2.25.0] — 2026-12-11
 Serveur 2.25.0, APK 1.12.0.
 

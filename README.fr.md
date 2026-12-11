@@ -20,18 +20,18 @@
 
 > Projet indépendant, non affilié à Anthropic. « Claude » et « Claude Code » sont des marques d’Anthropic. ClaudyBot pilote l’outil officiel `claude` déjà installé et connecté sur votre PC ; il ne contourne aucune limite. L’interface existe en français, anglais et espagnol. Les captures montrent des données d’exemple.
 
-## Nouveau dans la 2.25
+## Nouveau dans la 2.26
 
-Citez un passage pour y revenir, laissez ClaudyBot se mettre à jour seul, et ouvrez vos écrans même quand le PC ne répond pas.
+Parlez à Claude en lui montrant votre écran, prenez des notes à voix haute, annotez vos captures et laissez-le agir quand vous le décidez.
 
-<table><tr><td width="260" valign="top"><img src="docs/media/tel-citation.webp" alt="Un passage sélectionné : copier, citer, retenir, lire." width="240"></td><td valign="top">
+<table><tr><td width="260" valign="top"><img src="docs/media/tel-notes.webp" alt="Mode Notes : la dictée remise au propre, l’image liée au passage." width="240"></td><td valign="top">
 <ul>
-<li><b>Citer et répondre</b> : Sélectionnez un texte : copier, citer, retenir, lire. Glissez un message vers la droite pour y répondre : Claude retrouve ce moment.</li>
-<li><b>Mises à jour toutes seules</b> : Une notification quand une version sort. En option, le PC l’installe quand il est libre et relance ClaudyBot, avec retour arrière.</li>
-<li><b>Plus rapide, même coupé</b> : Les écrans s’ouvrent avec ce qui est déjà sur l’appareil, puis se mettent à jour.</li>
-<li><b>Trois langues</b> : Français, anglais et espagnol, selon l’appareil ou au choix.</li>
-<li><b>Lecture au calme</b> : Remontez pendant que Claude écrit : la page ne redescend plus toute seule.</li>
-<li><b>Et depuis la 2.24</b> : Logiciel Windows, artefacts, cloud de Claude, menu de conversation complet.</li>
+<li><b>Copilote pendant l’appel</b> : Partagez l’écran : chaque phrase part avec une capture. Prêtez le PC ou le téléphone avec votre PIN, rendu au raccrochage.</li>
+<li><b>Mode Notes</b> : Dictez, Claude remet chaque passage au propre. Vos captures restent liées au moment, et rien ne part avant votre envoi.</li>
+<li><b>Captures annotées</b> : Formes, flèches, texte, numéros, flou, recadrage, comme ShareX. Claude reçoit aussi la description de vos annotations.</li>
+<li><b>Barre d’appel partout</b> : Micro, notes, capture, écran et raccrocher restent au-dessus des autres applications, sur Windows et Android.</li>
+<li><b>Bouton ✨</b> : Votre demande réécrite en plus clair, avec retour au texte d’origine en un geste.</li>
+<li><b>Logiciel Windows</b> : Une barre de titre aux couleurs de ClaudyBot.</li>
 </ul>
 </td></tr></table>
 
@@ -46,6 +46,10 @@ La même interface sur téléphone et sur ordinateur : le tour en cours, la repr
 <table>
 <tr><td width="240" valign="top"><img src="docs/media/tel-conversation.webp" alt="Reprendre une conversation" width="220"></td><td valign="top">
 <h3>Reprendre une conversation</h3><p>Les mêmes conversations que dans Claude Code, avec les réponses en direct.</p><ul><li>Réflexion, commandes et fichiers repliés sur une ligne.</li><li>Diff par tour : accepter, annuler, commenter une ligne.</li><li>Dupliquer, reprendre, mode plan, bouton Stop.</li><li>Cartes, tableaux, aperçus HTML et SVG, fichiers à télécharger.</li></ul></td></tr>
+<tr><td width="240" valign="top"><img src="docs/media/tel-appel.webp" alt="Appeler, montrer, laisser faire" width="220"></td><td valign="top">
+<h3>Appeler, montrer, laisser faire</h3><p>Parlez à Claude pendant qu’il travaille, et montrez-lui ce que vous voyez.</p><ul><li>Écran partagé, captures annotées ou photo.</li><li>Mode Notes à la voix : « mode notes », « fin des notes ».</li><li>PC ou téléphone prêté avec le PIN, pour un temps limité ; chaque geste demandé, sauf si vous choisissez le mode libre.</li><li>Raccrocher rend tout.</li></ul></td></tr>
+<tr><td width="240" valign="top"><img src="docs/media/tel-editeur.webp" alt="Annoter une capture" width="220"></td><td valign="top">
+<h3>Annoter une capture</h3><p>Entourez, fléchez, floutez avant d’envoyer.</p><ul><li>Bouton, menu « + » ou /capture.</li><li>Les fenêtres de mots de passe et de banque sont noircies par les applications Windows et Android.</li><li>La légende de vos annotations part avec l’image.</li></ul></td></tr>
 <tr><td width="240" valign="top"><img src="docs/media/tel-permission.webp" alt="Autoriser, ou refuser" width="220"></td><td valign="top">
 <h3>Autoriser, ou refuser</h3><p>Chaque action sensible demande votre accord, avec la commande exacte.</p><ul><li>Autoriser, refuser, « Toujours » pour une règle précise, ou « Tout autoriser » hors liste rouge.</li><li>Boutons dans la notification Android (Android 12 et plus).</li><li>Une politique par agent : toujours demander, lecture seule, autonome.</li><li>Déverrouillage de l’application par empreinte.</li></ul></td></tr>
 <tr><td width="240" valign="top"><img src="docs/media/tel-limites.webp" alt="Suivre vos limites" width="220"></td><td valign="top">
@@ -147,6 +151,7 @@ ClaudyBot exécute des commandes sur vos machines : il est construit pour rester
 <details><summary><b>Où vont mes conversations ?</b></summary><p>Elles sont enregistrées sur vos PC, et Claude Code les envoie à Anthropic comme d’habitude. ClaudyBot n’ajoute aucun serveur au milieu. Les fonctions en option qui appellent un service extérieur (cartes et trajets, voix en ligne, connecteurs, e-mail) lui envoient ce dont elles ont besoin.</p></details>
 <details><summary><b>Puis-je y accéder sans Tailscale ?</b></summary><p>Sur le PC lui-même, oui. Depuis un autre appareil, non, et c’est voulu : n’exposez jamais ce serveur à Internet.</p></details>
 <details><summary><b>Où sont mes artefacts de claude.ai ?</b></summary><p>ClaudyBot reprend ceux que Claude a publiés depuis vos PC. Il ne peut pas lire la liste de votre compte claude.ai : pour les autres, ajoutez le fichier et son lien.</p></details>
+<details><summary><b>Claude peut-il agir sur mon téléphone sans moi ?</b></summary><p>Non. Le prêt s’ouvre pendant un appel, avec votre PIN, pour 30 minutes au plus, et finit au raccrochage. L’application refuse les champs de mot de passe, les banques, les gestionnaires de mots de passe, les réglages et ClaudyBot. Android demande d’abord d’activer le service d’accessibilité « ClaudyBot Copilote ».</p></details>
 <details><summary><b>Mon PC doit-il rester allumé ?</b></summary><p>Oui : c’est lui qui travaille. Le téléphone ne fait que l’afficher et le commander.</p></details>
 <details><summary><b>Y a-t-il une application iPhone ?</b></summary><p>Pas d’application native. Le navigateur fonctionne, mais l’iPhone n’a pas été essayé.</p></details>
 <details><summary><b>Les limites affichées sont-elles exactes ?</b></summary><p>Elles viennent de la même source que /usage quand Claude Code la fournit. Sinon elles sont calculées sur vos journaux et marquées « estimé ».</p></details>
@@ -154,6 +159,7 @@ ClaudyBot exécute des commandes sur vos machines : il est construit pour rester
 
 ## Limites connues
 
+- La barre d’appel, le partage d’écran et le contrôle du téléphone sur Android (11 ou plus) sont compilés mais pas encore essayés sur un vrai téléphone.
 - Les notifications envoyées au téléphone et les écrans d’ouverture de l’application Android restent en français.
 - L’APK n’est pas sur le Play Store : c’est une coque WebView, signée par l’auteur.
 - Terminal, coffre, empreinte et sauvegardes chiffrées reposent sur Windows ; le script Linux et macOS est minimal.

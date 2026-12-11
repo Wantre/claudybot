@@ -7,13 +7,20 @@
 // Écoute et voix ne se chevauchent pas (pas d'écho) ; toucher le cercle coupe la voix et rend la parole.
 // 2.18 : ce qui est dit est envoyé après une pause (réglable), « appuyer pour parler », fil des échanges, réglages par-dessus l'appel.
 // 2.19 : écoute et voix passent par speech.js (téléphone ou modèle installé sur le PC), dans la langue choisie.
-import { $, $$, el, esc, haptic, toast, closeAllSheets } from "./ui.js";
+// 2.26 (Copilote) : écran partagé (chaque phrase part avec une capture), mode Notes (l'appel se réduit à une barre, le fil
+//        reste visible), captures annotées, et la même barre hors de l'application (logiciel Windows, Android).
+import { $, $$, el, esc, haptic, toast, sheet, closeAllSheets } from "./ui.js";
 import { icon } from "./icons.js";
 import { api } from "./api.js";
 import { mascotSVG } from "./mascot.js";
 import { agentAvatar } from "./avatar.js";
 import { voiceOf, voiceSheet, callPrefs, SILENCE } from "./voice.js";
 import { createListener, createSpeaker, phrase } from "./speech.js";
+import { shareScreen, hostBar, onHost, hostLevel } from "./screen.js";
+import { captureToNote } from "./capture.js";
+import { cb } from "./claudy/api.js";
+import { mountDesk } from "./screens/bureau.js";
+import { createPhoneControl, phoneState } from "./phonectl.js";
 
 const N = () => window.CBNative || null;
 // les ordres courts, dans les langues les plus courantes
@@ -21,6 +28,9 @@ const QUESTION = /\?\s*$|^(est-ce|qu'est|c'est quoi|quoi|o[uù] (en|tu)|comment|
 const STOP = /^(stop|arr[eê]te(-toi)?|annule|pause|cancel|para|det[eé]n|stopp|anhalten|ferma|pare)[ .!]*$/i;
 const HANG = /^(raccroche|au revoir|fin de l'appel|termine l'appel|bonne nuit|hang up|goodbye|bye bye|cuelga|adi[oó]s|auflegen|tsch[uü]ss|riattacca|arrivederci|desligar|tchau)[ .!]*$/i;
 const HUSH = /^(silence|tais-toi|chut|tais toi|quiet|shut up|silencio|ruhe|silenzio|sil[eê]ncio)[ .!]*$/i;
+const CAPTURE = /^(capture|capture d'[eé]cran|prends? une capture|screenshot|take a screenshot|captura|haz una captura)[ .!]*$/i;
+const NOTES_ON = /^(mode notes?|prends? des notes|prise de notes?|note mode|take notes|modo notas?|toma notas)[ .!]*$/i;
+const NOTES_OFF = /^(fin des notes?|arr[eê]te les notes?|stop notes?|end notes?|fin de la note|fin de las notas)[ .!]*$/i;
 const TOOL_SAY = { Read: "lit un fichier", Write: "écrit un fichier", Edit: "modifie un fichier", MultiEdit: "modifie un fichier", Bash: "lance une commande",
   Grep: "cherche dans le code", Glob: "parcourt les fichiers", WebSearch: "cherche sur le web", WebFetch: "lit une page web", Task: "délègue à un agent",
   Agent: "délègue à un agent", TodoWrite: "organise les étapes" };
@@ -57,28 +67,44 @@ export function startCall(ctx) {
         ${who.avatar ? `<span class="call-av">${agentAvatar(who.avatar, 104, { label: name })}</span>` : `<span class="call-av">${mascotSVG({ size: 104 })}</span>`}</button>
       <h2 class="call-name"></h2>
       <p class="call-state" aria-live="polite">Je vous écoute</p>
+      <p class="call-share" hidden><span>Écran partagé</span><button type="button" data-a="noshare">Arrêter</button></p>
       <ol class="call-log" aria-label="Ce qui s'est dit"></ol>
       <p class="call-queue" hidden></p>
     </div>
     <footer class="call-acts">
+      <div class="call-tools">
+        <button type="button" class="call-chip" data-a="screen" aria-pressed="false">${icon("pc")}<span>Écran</span></button>
+        <button type="button" class="call-chip" data-a="notes" aria-pressed="false">${icon("pencil")}<span>Notes</span></button>
+        <button type="button" class="call-chip" data-a="control" aria-pressed="false" hidden>${icon("eye")}<span>Contrôle PC</span></button>
+        <button type="button" class="call-chip" data-a="phone" aria-pressed="false" hidden>${icon("mobile")}<span>Téléphone</span></button>
+      </div>
       <div class="call-row">
         <button type="button" class="call-btn" data-a="mute" aria-pressed="false">${icon("mic")}<small>Micro</small></button>
         <button type="button" class="call-btn" data-a="hush">${icon("stop")}<small>Interrompre</small></button>
         <button type="button" class="call-btn" data-a="voice" aria-pressed="true">${icon("wave")}<small>Voix</small></button>
       </div>
       <button type="button" class="call-btn end" data-a="end">${icon("hangup")}<small>Raccrocher</small></button>
-    </footer></div>`);
+    </footer>
+    <div class="call-mini" role="toolbar" aria-label="Appel en cours">
+      <span class="mini-time"><span class="call-live" aria-hidden="true"></span><span class="call-time mono">0:00</span></span>
+      <button type="button" data-m="mute" aria-pressed="false" aria-label="Couper le micro">${icon("mic")}</button>
+      <button type="button" data-m="shot" aria-label="Capture d'écran">${icon("camera")}</button>
+      <button type="button" data-m="screen" aria-pressed="false" aria-label="Partager l'écran">${icon("pc")}</button>
+      <button type="button" data-m="notes" aria-pressed="true" aria-label="Mode Notes">${icon("pencil")}</button>
+      <button type="button" data-m="back" aria-label="Revenir à l'écran d'appel">${icon("wave")}</button>
+      <button type="button" data-m="end" class="end" aria-label="Raccrocher">${icon("hangup")}</button>
+    </div></div>`);
   document.body.append(v);
   const subject = who.name ? "" : ctx.title();
   $(".call-title", v).textContent = subject && subject !== name ? subject : "En appel";
   $(".call-name", v).textContent = name;
   let pref = callPrefs();
-  const S = { on: true, muted: false, voice: true, listening: false, held: false, cfg: false, busy: false, hanging: false, queue: [], working: ctx.running(), t0: Date.now(), level: 0, levelAt: 0 };
+  const S = { on: true, notes: false, share: null, capturing: false, muted: false, voice: true, listening: false, held: false, cfg: false, busy: false, hanging: false, queue: [], working: ctx.running(), t0: Date.now(), level: 0, levelAt: 0 };
   const orb = $(".call-orb", v), bars = $$(".call-ring i", v), log = $(".call-log", v);
   bars.forEach((b, i) => b.style.setProperty("--a", `${(i * 360) / BARS}deg`));   // posé par script : la page interdit les styles en ligne
-  const setState = (s, txt) => { orb.dataset.s = s; $(".call-state", v).textContent = txt; };
+  const setState = (s, txt) => { orb.dataset.s = s; $(".call-state", v).textContent = txt; pushBar(); };
   const idleText = () => (pref.ptt ? "Maintenez le cercle pour parler" : S.muted ? "Micro coupé" : "Je vous écoute");
-  const rest = () => setState(S.working ? "work" : pref.ptt || S.muted ? "idle" : "listen", S.working ? `${name} travaille` : idleText());
+  const rest = () => setState(S.notes ? (S.muted ? "idle" : "listen") : S.working ? "work" : pref.ptt || S.muted ? "idle" : "listen", S.notes ? (S.muted ? "Micro coupé" : "Je prends des notes") : S.working ? `${name} travaille` : idleText());
   // fil des échanges : la ligne en cours de dictée se complète, puis devient définitive
   let live = null;
   const line = (role, text) => {
@@ -90,9 +116,21 @@ export function startCall(ctx) {
   const paintQueue = () => { const q = $(".call-queue", v); q.hidden = !S.queue.length; q.textContent = S.queue.length ? `${S.queue.length} consigne${S.queue.length > 1 ? "s" : ""} en attente : envoyée${S.queue.length > 1 ? "s" : ""} à la fin de l'étape` : ""; };
   const applyPrefs = () => { pref = callPrefs(); log.hidden = !pref.captions; v.classList.toggle("ptt", pref.ptt); };
   applyPrefs();
-  const timer = setInterval(() => { const s = Math.round((Date.now() - S.t0) / 1000); $(".call-time", v).textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; }, 1000);
+  const timer = setInterval(() => { const s = Math.round((Date.now() - S.t0) / 1000); $$(".call-time", v).forEach((x) => (x.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`)); }, 1000);
+  /** La barre hors de l'application suit l'appel. */
+  function pushBar() {
+    if (!S.on) return;
+    hostBar({ on: true, name, muted: S.muted, notes: S.notes, share: !!S.share, t0: S.t0, state: orb.dataset.s, text: $(".call-state", v).textContent, ask: S.ask?.text || "" });
+  }
   let wake = null; try { navigator.wakeLock?.request("screen").then((w) => (wake = w)).catch(() => {}); } catch { /* facultatif */ }
   try { N()?.callAudio?.(true); } catch { /* facultatif */ }
+  // la barre hors de l'application demande une autorisation d'Android : proposée une fois
+  try {
+    if (N()?.callBar && !N().canOverlay() && !localStorage.getItem("cb.overlay.asked")) {
+      localStorage.setItem("cb.overlay.asked", "1");
+      toast("Pour la barre d'appel par-dessus les autres applications, autorisez ClaudyBot.", { action: "Autoriser", onAction: () => N().openOverlaySettings() });
+    }
+  } catch { /* application plus ancienne */ }
 
   // ------------------------------------------------------------ l'anneau : il suit la voix (micro réel dans l'app Android)
   const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -127,10 +165,10 @@ export function startCall(ctx) {
     if (!S.held) arm(settled ? 350 : undefined);   // un modèle du PC a déjà attendu la pause
   };
   const listen = () => {
-    if (!S.on || S.cfg || S.hanging || speaker.speaking || S.listening || (pref.ptt ? !S.held : S.muted)) return;
+    if (!S.on || S.cfg || S.hanging || speaker.speaking || S.listening || (pref.ptt && !S.notes ? !S.held : S.muted)) return;
     const l = createListener({
-      silence: SILENCE[pref.silence], auto: !pref.ptt,
-      onLevel: (v) => { S.level = v; S.levelAt = performance.now(); },
+      silence: SILENCE[pref.silence], auto: !pref.ptt || S.notes,
+      onLevel: (v) => { S.level = v; S.levelAt = performance.now(); hostLevel(v); },
       onPartial: partial,
       onFinal: (t, o) => { if (S.on) final(t, o.settled); },
       onBusy: (b) => { S.busy = b; if (!S.on || speaker.speaking) return; if (b) setState("think", "Je transcris"); else if (orb.dataset.s === "think" && !S.working) rest(); },
@@ -151,7 +189,7 @@ export function startCall(ctx) {
   const say = (text) => {
     text = String(text || "").trim(); if (!text) return;
     line("them", text);
-    if (!S.voice || !S.on || S.cfg) return;
+    if (!S.voice || !S.on || S.cfg || S.notes) return;   // en notes, rien ne parle par-dessus la dictée
     deaf(); setState("speak", `${name} parle`);
     speaker.say(chunks(text), voiceOf(who.slug));
   };
@@ -161,6 +199,12 @@ export function startCall(ctx) {
   function heard(text) {
     haptic(8);
     if (HANG.test(text)) { S.hanging = true; deaf(); say(phrase("bye")); setTimeout(end, S.voice ? 7000 : 600); return; }   // on raccroche dès que c'est dit
+    if (CAPTURE.test(text)) { capture(); return; }
+    if (S.notes) {
+      if (NOTES_OFF.test(text)) { setNotes(false); return; }
+      ctx.notes.add(text); return;
+    }
+    if (NOTES_ON.test(text)) { setNotes(true); return; }
     if (HUSH.test(text)) { hush(); rest(); listen(); return; }
     if (STOP.test(text)) { if (S.working) { ctx.cancel(); say(phrase("stop")); } else listen(); return; }
     if (S.working) {
@@ -169,8 +213,13 @@ export function startCall(ctx) {
     }
     go(text);
   }
-  function go(text) {
-    const ok = ctx.send(text);
+  async function go(text) {
+    let images = [];
+    if (S.share) {
+      try { images = [await S.share.frame()].filter(Boolean); } catch (e) { toast(e.message || "Capture impossible.", { kind: "err" }); }
+      if (!S.on) return;
+    }
+    const ok = ctx.send(text, images);
     if (ok === false) { say(phrase("project")); return; }
     S.working = true; setState("think", `${name} réfléchit`);
   }
@@ -195,7 +244,10 @@ export function startCall(ctx) {
       case "thinking": case "thinking_delta": if (!speaker.speaking) setState("think", `${name} réfléchit`); break;
       case "tool": if (!speaker.speaking) setState("work", `${name} ${TOOL_SAY[ev.name] || "travaille"}`); break;
       case "text": { const t = spoken(ev.text, pref.read === "tout"); if (t) say(t); break; }
-      case "ask": case "secret": case "perm": say(phrase("approve", name)); break;
+      case "ask": case "secret": case "perm":
+        if (ev.t === "ask" && String(ev.options) === "Autoriser,Refuser") { S.ask = { id: ev.id, text: `${ev.question} : ${ev.detail || ""}`.slice(0, 220) }; pushBar(); }
+        say(phrase("approve", name)); break;
+      case "ask_done": if (S.ask?.id === ev.id) { S.ask = null; pushBar(); } break;
       case "limits": if (ev.status === "rejected") say(phrase("limit")); break;
       case "error": say(phrase("error")); break;
       case "done":
@@ -207,6 +259,91 @@ export function startCall(ctx) {
     }
   });
 
+  // ------------------------------------------------------------ écran, notes, capture (2.26)
+  const press = (a, m, on) => {
+    const b = v.querySelector(`[data-a=${a}]`), c = v.querySelector(`[data-m=${m}]`);
+    b?.setAttribute("aria-pressed", on);
+    c?.setAttribute("aria-pressed", on);
+  };
+  const paintShare = () => { press("screen", "screen", !!S.share); $(".call-share", v).hidden = !S.share; pushBar(); };
+  const stopShare = () => { const s = S.share; S.share = null; s?.stop(); paintShare(); };
+  async function toggleShare() {
+    haptic(10);
+    if (S.share) { stopShare(); toast("Partage d'écran arrêté."); return; }
+    try {
+      const s = await shareScreen(() => { if (S.share === s) stopShare(); });
+      if (!S.on) { s.stop(); return; }
+      S.share = s; paintShare(); toast("Écran partagé : chaque phrase part avec une capture.");
+    } catch (e) {
+      if (e.settings) { try { N()?.openAccessibility?.(); } catch { /* application plus ancienne */ } }
+      if (e.name !== "NotAllowedError") toast(e.message || "Partage impossible.", { kind: "err" });
+    }
+  }
+  function setNotes(on) {
+    if (S.notes === on) return;
+    const pending = buf.trim(); clearTimeout(bufT); buf = ""; if (live) { live.remove(); live = null; }
+    if (!on && pending) ctx.notes.add(pending);   // la phrase en cours rejoint la note
+    haptic(10); S.notes = on; hush(); deaf();
+    v.classList.toggle("mini", on); v.setAttribute("aria-modal", String(!on));
+    press("notes", "notes", on);
+    if (on) { ctx.notes.show(); toast("Mode Notes : parlez, la note s'écrit au-dessus du champ."); }
+    rest(); listen();
+  }
+  async function capture() {
+    if (S.capturing || !S.on) return;
+    S.capturing = true; haptic(12);
+    try { await captureToNote(ctx.notes, S.share); } finally { S.capturing = false; }
+  }
+  const toggleMute = () => {
+    S.muted = !S.muted;
+    press("mute", "mute", S.muted); v.querySelector("[data-a=mute]").classList.toggle("on", S.muted);
+    if (S.muted) { deaf(); setState("idle", "Micro coupé"); } else { rest(); listen(); }
+  };
+  const bar = { mute: toggleMute, shot: capture, screen: toggleShare, notes: () => setNotes(!S.notes), back: () => setNotes(false), end: () => end() };
+  v.querySelector(".call-mini").onclick = (e) => { const b = e.target.closest("button"); if (b) bar[b.dataset.m]?.(); };
+  v.querySelector("[data-a=screen]").onclick = toggleShare;
+  v.querySelector("[data-a=notes]").onclick = () => setNotes(!S.notes);
+  v.querySelector("[data-a=noshare]").onclick = () => stopShare();
+  // contrôle du PC : séparé du partage (voir n'autorise pas à toucher), PIN demandé, rendu au raccrochage s'il a été pris ici
+  let lent = null, mine = false;
+  const chip = v.querySelector("[data-a=control]");
+  const paintControl = (st) => {
+    chip.hidden = !st?.supported;
+    if (st?.active && lent === false) mine = true;
+    lent = !!st?.active;
+    chip.setAttribute("aria-pressed", lent);
+  };
+  const checkControl = () => cb.desktop().then((st) => S.on && paintControl(st)).catch(() => {});
+  const controlTimer = setInterval(() => { if (lent && !S.cfg) checkControl(); }, 5000);
+  checkControl();
+  chip.onclick = () => {
+    if (S.cfg) return;
+    haptic(10); S.cfg = true; hush(); deaf(); setState("idle", "Réglages ouverts");   // on n'écoute pas pendant la saisie du PIN
+    const body = el(`<div class="bd call-desk"></div>`);
+    let desk = null;
+    sheet({ title: "Contrôle du PC", sub: "Claude ne touche que les fenêtres que vous choisissez.", body, cls: "over-call",
+      onClose: () => { desk?.leave(); S.cfg = false; if (S.on) { checkControl(); rest(); setTimeout(listen, 400); } } });
+    desk = mountDesk(body, { onState: paintControl });
+  };
+  // contrôle du téléphone (application Android) : même règle, et le raccrochage le rend toujours
+  const phoneChip = v.querySelector("[data-a=phone]");
+  const phone = createPhoneControl((on) => phoneChip.setAttribute("aria-pressed", on));
+  phoneChip.hidden = !phoneState();
+  phoneChip.onclick = () => {
+    if (S.cfg) return;
+    haptic(10); S.cfg = true; hush(); deaf(); setState("idle", "Réglages ouverts");
+    phone.open(() => { S.cfg = false; if (S.on) { rest(); setTimeout(listen, 400); } });
+  };
+  // la question d'un geste (PC ou téléphone) se répond aussi depuis la barre flottante
+  const answerAsk = (ok) => {
+    const a = S.ask; if (!a) return;
+    S.ask = null; pushBar();
+    api.answerAsk(a.id, { answer: ok ? "Autoriser" : "Refuser" }).catch(() => toast("La réponse n'est pas partie.", { kind: "err" }));
+  };
+  bar.allow = () => answerAsk(true);
+  bar.deny = () => answerAsk(false);
+  const offHost = onHost((m) => { if (S.on && m.t === "bar") bar[m.a]?.(); });
+
   // ------------------------------------------------------------ commandes
   orb.onclick = () => { if (pref.ptt) return; haptic(10); hush(); rest(); listen(); };
   orb.addEventListener("pointerdown", (e) => { if (!pref.ptt) return; e.preventDefault(); haptic(12); hush(); clearTimeout(bufT); S.held = true; orb.setPointerCapture?.(e.pointerId); listen(); });
@@ -216,10 +353,7 @@ export function startCall(ctx) {
   };
   orb.addEventListener("pointerup", release); orb.addEventListener("pointercancel", release);
   orb.addEventListener("contextmenu", (e) => e.preventDefault());
-  v.querySelector("[data-a=mute]").onclick = (e) => {
-    S.muted = !S.muted; e.currentTarget.setAttribute("aria-pressed", S.muted); e.currentTarget.classList.toggle("on", S.muted);
-    if (S.muted) { deaf(); setState("idle", "Micro coupé"); } else { rest(); listen(); }
-  };
+  v.querySelector("[data-a=mute]").onclick = toggleMute;
   v.querySelector("[data-a=hush]").onclick = () => { haptic(10); hush(); rest(); listen(); };
   v.querySelector("[data-a=voice]").onclick = (e) => { S.voice = !S.voice; e.currentTarget.setAttribute("aria-pressed", S.voice); e.currentTarget.classList.toggle("off", !S.voice); if (!S.voice) { hush(); rest(); listen(); } };
   v.querySelector("[data-a=end]").onclick = () => end();
@@ -234,14 +368,19 @@ export function startCall(ctx) {
 
   function end() {
     if (!S.on) return; S.on = false;
+    if (S.notes && buf.trim()) { ctx.notes.add(buf.trim()); buf = ""; }
     speaker.close(); deaf(); clearInterval(timer); clearTimeout(bufT); cancelAnimationFrame(raf); ctx.hook(null);
     if (S.cfg) closeAllSheets();
     window.removeEventListener("hashchange", onHash);
+    offHost(); S.share?.stop(); S.share = null; hostBar({ on: false });
+    clearInterval(controlTimer);
+    phone.stop("Contrôle du téléphone rendu : appel terminé.");
+    if (mine && lent) cb.desktopAct("stop", {}).then(() => toast("Contrôle du PC rendu : appel terminé.")).catch(() => {});
     try { N()?.callAudio?.(false); } catch { /* rien */ } try { wake && wake.release(); } catch { /* rien */ }
     v.classList.add("closing"); setTimeout(() => v.remove(), 220); current = null; haptic([8, 30, 8]);
     if (S.queue.length) toast(`${S.queue.length} consigne(s) non envoyée(s) : appel terminé.`);
   }
   setTimeout(() => { if (S.working) setState("work", `${name} travaille`); say(phrase(S.working ? "busy" : "ready")); }, 250);
-  current = { end };
+  current = { end, capture, get on() { return S.on; } };
   return current;
 }

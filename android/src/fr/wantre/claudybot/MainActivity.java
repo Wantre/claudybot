@@ -75,7 +75,8 @@ import java.util.concurrent.*;
  * garde celle qui répond, et liste les serveurs trouvés (via /api/devices du serveur joint).
  */
 public class MainActivity extends Activity {
-    static final String VERSION = "1.12.0";
+    static final String VERSION = "1.13.0";
+    static volatile MainActivity me;   // la barre d'appel parle à la page
     Shell shell;   // copie de l'application gardée sur le téléphone (ouverture immédiate, même hors ligne)
     static final int[] PORTS = {8792, 8791};
     FrameLayout root; WebView web; LinearLayout gate; SharedPreferences sp;
@@ -146,6 +147,40 @@ public class MainActivity extends Activity {
         }
     }
     class Bridge {
+        // ---- Copilote (1.13.0) : écran, barre d'appel, gestes pendant un prêt
+        @JavascriptInterface public String screenState() { return Build.VERSION.SDK_INT < 30 ? "none" : Copilot.live != null ? "ready" : "off"; }
+        @JavascriptInterface public void screenshot(String id, boolean explicit) {
+            if (id == null || !id.matches("[a-zA-Z0-9-]{1,40}")) return;
+            ui.post(() -> {
+                if (Copilot.live == null) { shotReply(id, Copilot.error("Service « ClaudyBot Copilote » coupé.")); return; }
+                if (!WatchService.appVisible) { Copilot.live.shot(o -> shotReply(id, o)); return; }
+                if (!explicit) { JSONObject o = new JSONObject(); try { o.put("skip", true); } catch (Exception e) { /* simple */ } shotReply(id, o); return; }
+                moveTaskToBack(true);   // on photographie ce qui était sous ClaudyBot
+                ui.postDelayed(() -> { if (Copilot.live != null) Copilot.live.shot(o -> shotReply(id, o)); else shotReply(id, Copilot.error("Service coupé.")); }, 700);
+            });
+        }
+        @JavascriptInterface public void callBar(String json) { ui.post(() -> CallService.update(MainActivity.this, json)); }
+        @JavascriptInterface public void toFront() {
+            ui.post(() -> { try { startActivity(new Intent(MainActivity.this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_SINGLE_TOP)); } catch (Exception e) { /* la notification reste */ } });
+        }
+        @JavascriptInterface public void openAccessibility() {
+            ui.post(() -> { try { startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); } catch (Exception e) { /* ignore */ } });
+        }
+        @JavascriptInterface public void phoneArmed(boolean on) { Copilot.arm(on); }
+        @JavascriptInterface public void phoneDo(String json) {
+            ui.post(() -> {
+                try {
+                    JSONObject c = new JSONObject(json);
+                    String id = c.optString("id");
+                    if (!id.matches("[a-zA-Z0-9-]{1,40}")) return;
+                    Copilot.Done done = o -> { try { o.put("id", id); } catch (Exception e) { /* simple */ } ui.post(() -> js("__cbPhone", o)); };
+                    if (Copilot.live == null) { done.reply(Copilot.error("Service « ClaudyBot Copilote » coupé sur le téléphone.")); return; }
+                    if (!Copilot.armed()) { done.reply(Copilot.error("Le prêt du téléphone est fermé.")); return; }
+                    if (WatchService.appVisible) { moveTaskToBack(true); ui.postDelayed(() -> { if (Copilot.live != null) Copilot.live.perform(c, done); }, 700); }
+                    else Copilot.live.perform(c, done);
+                } catch (Exception e) { alog("warn", "geste : " + e.getClass().getSimpleName()); }
+            });
+        }
         @JavascriptInterface public String takePaste() { String x = pasted; pasted = null; return x == null ? "" : x; }
         /** Date de l'image copiée (0 : pas d'image). Seul le type est consulté. */
         @JavascriptInterface public String clipImage() {
@@ -333,6 +368,16 @@ public class MainActivity extends Activity {
     void ttsEvent(String t, String id) { ui.post(() -> { try { JSONObject o = new JSONObject(); o.put("t", t); o.put("id", id == null ? "" : id); js("__cbTTS", o); } catch (Exception e) { /* ignore */ } }); }
     // mise à jour de l'interface : demande au service worker de vérifier tout de suite, puis recharge une fois quand la nouvelle version prend la main
     static final String UPD_JS = "(function(){if(!navigator.serviceWorker)return;if(!window.__cbUpd){window.__cbUpd=1;var had=!!navigator.serviceWorker.controller,done=false;navigator.serviceWorker.addEventListener('controllerchange',function(){if(had&&!done){done=true;location.reload();}});}navigator.serviceWorker.getRegistrations().then(function(rs){rs.forEach(function(r){r.update().catch(function(){});});});})()";
+    void shotReply(String id, JSONObject o) {
+        try { o.put("t", "shot"); o.put("id", id); } catch (Exception e) { /* simple */ }
+        ui.post(() -> js("__cbHost", o));
+    }
+    /** Un bouton de la barre d'appel ou de sa notification. */
+    static void barAction(String a) {
+        MainActivity m = me;
+        if (m == null || !a.matches("mute|notes|shot|screen|end|allow|deny")) return;
+        m.ui.post(() -> { if (m.web != null) m.web.evaluateJavascript("window.__cbHost&&window.__cbHost({t:'bar',a:'" + a + "'})", null); });
+    }
     void checkUpdate() { if (web != null) web.evaluateJavascript(UPD_JS, null); }
     void js(String fn, JSONObject o) { if (web != null) web.evaluateJavascript("window." + fn + "&&window." + fn + "(" + o + ")", null); }
     void speechEvent(String t, String text) { try { JSONObject o = new JSONObject(); o.put("t", t); if (text != null) o.put("text", text); js("__cbSpeech", o); } catch (Exception e) { /* ignore */ } }
@@ -473,7 +518,7 @@ public class MainActivity extends Activity {
         } catch (Exception e) { alog("error", "partage impossible : " + e); ui.post(() -> Toast.makeText(this, "Partage impossible", Toast.LENGTH_SHORT).show()); }
     }
     @Override protected void onCreate(Bundle b) {
-        super.onCreate(b); ttsInit();
+        super.onCreate(b); ttsInit(); me = this;
         sp = getSharedPreferences("cb", MODE_PRIVATE);
         shell = new Shell(this);
         root = new FrameLayout(this); root.setBackgroundColor(c(R.color.bg)); setContentView(root);
@@ -492,7 +537,7 @@ public class MainActivity extends Activity {
         if ("fr.wantre.claudybot.SETUP".equals(i.getAction())) start(true);
         else if ("fr.wantre.claudybot.OPEN".equals(i.getAction())) openPath(i.getStringExtra("url"));
     }
-    @Override protected void onDestroy() { super.onDestroy(); pool.shutdownNow(); if (tts != null) tts.shutdown(); }
+    @Override protected void onDestroy() { super.onDestroy(); CallService.end(); if (me == this) me = null; pool.shutdownNow(); if (tts != null) tts.shutdown(); }
 
     // ------------------------------------------------------------------ Tailscale
     /** Interface VPN/tun portant une adresse 100.64.0.0/10 (CGNAT Tailscale). */
@@ -775,6 +820,7 @@ public class MainActivity extends Activity {
                 return true;
             }
             @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) { return shell.intercept(base, r); }
+            @Override public void onPageStarted(WebView v, String url, android.graphics.Bitmap icon) { CallService.end(); }   // page rechargée : plus d'appel
             @Override public void onPageFinished(WebView v, String url) { checkUpdate(); }
             @Override public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) { if (r.isForMainFrame()) failed(String.valueOf(e.getDescription())); }
             @Override public void onReceivedHttpError(WebView v, WebResourceRequest r, WebResourceResponse e) {
@@ -873,9 +919,14 @@ public class MainActivity extends Activity {
     @Override public void onBackPressed() {
         if (web != null && web.getVisibility() == View.VISIBLE && web.canGoBack()) web.goBack(); else moveTaskToBack(true);
     }
-    @Override protected void onPause() { super.onPause(); WatchService.appVisible = false; if (srWant) speechEnd(false); recDrop(); CookieManager.getInstance().flush(); if (web != null) web.onPause(); }
+    @Override protected void onPause() {
+        super.onPause(); WatchService.appVisible = false; CookieManager.getInstance().flush();
+        if (CallService.active()) { CallService.visibility(); return; }   // en appel : micro et page continuent
+        if (srWant) speechEnd(false);
+        recDrop(); if (web != null) web.onPause();
+    }
     @Override protected void onResume() {
-        super.onResume(); WatchService.appVisible = true; if (web != null) { web.onResume(); checkUpdate(); }
+        super.onResume(); WatchService.appVisible = true; CallService.visibility(); if (web != null) { web.onResume(); if (!CallService.active()) checkUpdate(); }
         // retour de l'appli Tailscale : relance la recherche si l'écran « Activez Tailscale » est affiché
         if (gate.getVisibility() == View.VISIBLE && !scanning && (hasTailnetAddress() || vpnActive()) && found.isEmpty() && sp.getString("url", null) == null) start(false);
     }

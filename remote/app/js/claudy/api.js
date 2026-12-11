@@ -169,6 +169,7 @@ export const cb = {
   desktop: () => G("/api/desktop"),
   desktopWindows: () => G("/api/desktop/windows"),
   desktopAct: (act, body) => P(`/api/desktop/${act}`, body),
+  phoneAct: (act, body) => P(`/api/phone/${act}`, body),
   browser: () => G("/api/browser"),
   browserAct: (key, action, body) => P(`/api/browser/${encodeURIComponent(key)}`, { ...body, action }, { timeout: 70000 }),
   groups: () => G("/api/groups"),
@@ -193,6 +194,8 @@ const acc = (id, label, kind, plan, state = "ok", extra = {}) => ({ id, label, k
 const DEMO_DISKS = [{ letter: "C", root: "C:\\", label: "", total: 996e9, free: 87e9, kind: "NVMe", preferred: false, bench: { write_mbs: 1850, read_mbs: 2900, small_files_s: 410 } },
   { letter: "W", root: "W:\\", label: "Sauvegarde", total: 1000e9, free: 609e9, kind: "USB", preferred: true, bench: { write_mbs: 96, read_mbs: 110, small_files_s: 38 } },
   { letter: "E", root: "E:\\", label: "", total: 2.7e9, free: 2.6e9, kind: "inconnu", preferred: false, bench: null }];
+let demoPhone = null;
+let demoDesk = { supported: true, active: false, hotkey: "Ctrl+Alt+F12" };
 const DAGO = (h) => new Date(Date.now() - h * 3600e3).toISOString();
 const dag = (slug, name, shape, color, section, last, h, role = "assistant") => ({ slug, name, section, purpose: `Agent ${name}`, avatar: { shape, color },
   conversations: last ? 3 : 0, last: last ? { text: last, updated: DAGO(h), role, session: "demo-" + slug } : null });
@@ -210,7 +213,7 @@ const DEMO = {
     if (p === "/api/agents/status") return { status: { "enqueteur": { state: "working", what: "Travaille" }, "web-designer": { state: "waiting", what: "Attend votre réponse" } } };
     if (p === "/api/groups") return { groups: [] };
     if (p === "/api/browser") return { sessions: [], width: 1280, height: 800 };
-    if (p === "/api/desktop") return { supported: true, active: false, hotkey: "Ctrl+Alt+F12" };
+    if (p === "/api/desktop") return demoDesk;
     if (p === "/api/desktop/windows") return { windows: [{ id: 1, app: "notepad", title: "Liste de courses.txt - Bloc-notes", allowed: true, why: "" },
       { id: 2, app: "winword", title: "Devis boulangerie.docx - Word", allowed: true, why: "" }, { id: 3, app: "mspaint", title: "Affiche.png - Paint", allowed: true, why: "" },
       { id: 4, app: "msedge", title: "", allowed: false, why: "ce type de programme n'est jamais prêté" }, { id: 5, app: "windowsterminal", title: "", allowed: false, why: "ce type de programme n'est jamais prêté" }] };
@@ -241,6 +244,12 @@ const DEMO = {
     return {};
   },
   post(p, b) {
+    if (p === "/api/desktop/start") return (demoDesk = { supported: true, active: true, hotkey: "Ctrl+Alt+F12", id: "demo", mode: b.mode, left: b.minutes * 60, paused: null, log: [], windows: [{ id: 1, app: "notepad", title: "Liste de courses.txt - Bloc-notes" }] });
+    if (p === "/api/phone/start") return (demoPhone = { active: true, token: "demo", queue: [{ id: "g1", do: "look" }, { id: "g2", do: "tap", x: 10, y: 20 }] });
+    if (p === "/api/phone/next") return demoPhone?.queue.length ? { cmd: demoPhone.queue.shift() } : new Promise((ok) => setTimeout(() => ok(demoPhone ? {} : { over: true }), 1000));
+    if (p === "/api/phone/result") { (window.__phoneResults ||= []).push(b); return { ok: true }; }
+    if (p === "/api/phone/stop") { demoPhone = null; return { active: false }; }
+    if (p === "/api/desktop/stop") return (demoDesk = { supported: true, active: false, hotkey: "Ctrl+Alt+F12" });
     if (p.startsWith("/api/home/")) return p.endsWith("/start") ? { cwd: "C:\ClaudyBot\projects\agents\demo", agent: "demo" } : { ok: true };
     if (p === "/api/studio/agent") return { slug: "demo-nouvel-agent", name: b.name };
     if (p === "/api/accounts" && b.action === "create-login") return { account: { id: "demo-x", label: b.label }, flow: { flow: "0123456789abcdef", state: "waiting_code", url: "https://claude.ai/oauth/authorize?demo=1", expires_in: 600 } };
