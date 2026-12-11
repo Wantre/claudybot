@@ -448,3 +448,34 @@ a.pick { text-decoration: none; color: inherit; }
 .held-msg span { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .held-msg svg { width: 16px; height: 16px; flex: none; }
 .running.typed #mic:not([aria-pressed="true"]) { display: none; }
+/* citations */
+.q-chips { display: grid; gap: 6px; margin: 0 0 6px; }
+.q-chip { display: flex; align-items: center; gap: 8px; margin: 0; padding: 4px 4px 4px 10px; border-radius: 14px; background: var(--paper); border-left: 3px solid var(--ember); }
+.q-chip svg { width: 16px; height: 16px; flex: none; }
+.q-chip span, .q-card span { flex: 1; min-width: 0; display: grid; }
+.q-chip b, .q-card b { font-size: 11.5px; color: var(--ember); }
+.q-chip i, .q-card i { font-style: normal; font-size: 13px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.q-cards { display: grid; gap: 4px; justify-items: end; max-width: 100%; }
+.q-card { display: flex; align-items: center; gap: 8px; max-width: min(100%, 520px); text-align: left; padding: 6px 10px; border-radius: 12px; border: 0; border-left: 3px solid var(--ember); background: color-mix(in srgb, var(--ink) 7%, transparent); color: var(--ink); cursor: pointer; }
+.q-card svg { width: 15px; height: 15px; flex: none; }
+.chat-scroll .msg { position: relative; }
+.msg.swiping { transition: none; }
+.msg:not(.swiping) { transition: transform var(--t-fast); }
+.msg.armed::before { content: ""; position: absolute; left: -34px; top: 50%; width: 22px; height: 22px; margin-top: -11px; border-radius: 50%; background: var(--ember); }
+.reply-btn { position: absolute; top: -4px; right: 0; width: 30px; height: 30px; border-radius: 50%; border: 0; display: grid; place-items: center; background: var(--paper); color: var(--ink); box-shadow: 0 1px 6px rgb(0 0 0 / .22); cursor: pointer; opacity: 0; }
+.msg.user .reply-btn { right: auto; left: 0; }
+.msg:hover .reply-btn, .reply-btn:focus-visible { opacity: 1; }
+.reply-btn svg { width: 16px; height: 16px; }
+.msg.flash { animation: msg-flash 1.6s ease-out; }
+@keyframes msg-flash { 0%, 40% { background: color-mix(in srgb, var(--ember) 22%, transparent); border-radius: 14px; } 100% { background: transparent; } }
+.sel-bar { position: fixed; z-index: 60; display: flex; gap: 2px; padding: 4px; border-radius: 14px; background: var(--ink); color: var(--paper); box-shadow: 0 6px 24px rgb(0 0 0 / .35); }
+.sel-bar[hidden] { display: none; }
+.sel-bar button { display: flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 10px; border: 0; border-radius: 10px; background: transparent; color: inherit; font: 600 13px/1 var(--sans); white-space: nowrap; cursor: pointer; }
+.sel-bar button:active, .sel-bar button:hover { background: color-mix(in srgb, var(--paper) 18%, transparent); }
+.sel-bar svg { width: 15px; height: 15px; }
+@media (max-width: 380px) { .sel-bar svg { display: none; } }
+.mj-auto { display: flex; gap: 12px; align-items: flex-start; margin: 4px 0 12px; cursor: pointer; }
+.mj-auto input { width: 22px; height: 22px; flex: none; accent-color: var(--ember); }
+.mj-auto span { display: grid; gap: 2px; }
+.mj-auto small { color: var(--ink-2); font-size: 12.5px; }
+.set-select { margin-top: 6px; max-width: 260px; min-height: 40px; padding: 0 12px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--ink) 18%, transparent); background: var(--paper); color: var(--ink); font: 500 14px var(--sans); }

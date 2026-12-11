@@ -17,7 +17,7 @@ from remote.server import claudy_ext, agenthome, pinsync, convsync, agentlink, m
 
 APP = ROOT / "remote" / "app"          # real UI (designer)
 TESTC = ROOT / "remote" / "testclient"  # minimal test client
-VERSION = "2.24.0"
+VERSION = "2.25.0"
 EFFORTS = ["low", "medium", "high", "xhigh", "max"]
 SENT = {}   # envois récents identifiés par l'app (file hors ligne) -> réponse déjà donnée
 MODELS = [{"id": "auto", "label": "Auto (routeur)"}, {"id": "haiku", "label": "Haiku — rapide"},
@@ -204,7 +204,17 @@ pcsync.PEERS, pcsync.OPEN = peers, peer_open       # mêmes agents, mémoire et 
 safebox.PEERS, safebox.OPEN = peers, peer_open     # sauvegardes chiffrées croisées
 updater.VERSION = VERSION
 updater.RUNNING = lambda: sum(1 for r in runs.RUNS.values() if not r.done)
-updater.NOTIFY = lambda title, body, url: push.notify(title, body, url, kind="agent")
+updater.NOTIFY = lambda title, body, url: push.notify(title, body, url, kind="update")
+_pty_seen = [0]
+def _occupied():
+    """Ce qui interdit un redémarrage automatique, en plus d'un tour de Claude."""
+    if desktop.public().get("active"):
+        return "une fenêtre est prêtée à Claude"
+    from remote.server import conpty
+    written = sum(t.base + len(t.buf) for t in list(conpty.SESSIONS.values()) if not t.done)
+    busy, _pty_seen[0] = written != _pty_seen[0] and written > 0, written
+    return "un terminal est en cours d'utilisation" if busy else None
+updater.OCCUPIED = _occupied
 desktop.NOTIFY = lambda title, body, url: push.notify(title, body, url, kind="agent")   # contrôle du bureau (2.23.0)
 desktop.PANIC = lambda why: claudy_ext3.stop_all(why)                                    # Ctrl+Alt+F12 sur le PC (2.23.1)
 devicelink.PEERS, devicelink.OPEN = peers, peer_open
@@ -214,6 +224,13 @@ triggers.PCS = pcs_status
 
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob:; connect-src 'self'; "
        "manifest-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+
+def shell_list():
+    """Fichiers de l'application (aucune donnée) : l'app Android les copie pour s'ouvrir tout de suite, même hors ligne."""
+    files = sorted("/" + f.relative_to(APP).as_posix() for f in APP.rglob("*")
+                   if f.is_file() and f.relative_to(APP).parts[0] != "screenshots" and f.suffix not in (".md", ".bak") and f.name != "sw.js" and ".bak" not in f.name)
+    return {"v": VERSION, "csp": CSP, "files": files}
+
 
 class H(http.server.BaseHTTPRequestHandler):
     server_version = "ClaudyBotRemote/1.0"
@@ -553,6 +570,8 @@ class H(http.server.BaseHTTPRequestHandler):
                 self.page(p[len("/page/"):], q)
             elif login and p.startswith("/artifact/"):
                 self.artifact(p[len("/artifact/"):], login)
+            elif login and p == "/shell.json":   # liste des fichiers de l'application, pour la copie gardée par l'app Android
+                self.send_json(shell_list(), 200)
             elif login:
                 self.static(p)
             return

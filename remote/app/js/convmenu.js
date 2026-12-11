@@ -1,5 +1,6 @@
 // Menu d'une conversation (2.24), comme celui de l'application Claude, rangé pour tenir sur un téléphone :
 // les cinq gestes courants en haut, puis ce qui concerne la conversation, ses réglages, et ce qui l'emmène ailleurs.
+import { locale } from "./i18n.js";
 import { api, cfg, exportURL } from "./api.js";
 import { state } from "./state.js";
 import { $, $$, el, esc, toast, haptic, sheet, confirmSheet, settings, setSetting } from "./ui.js";
@@ -111,13 +112,13 @@ export async function convMenu(ctx) {
     try {
       if (name === "style") { await setFlags(sid, { style: v }); mark(name, v); ctx.restyle(v); toast(v ? "Le prochain message sera dans ce style." : "Style normal."); }
       else if (name === "view") { setSetting("minimal", v === "min"); sh.close(); dispatchEvent(new HashChangeEvent("hashchange")); }
-      else { const r = await api.hub.awakeSet(+v, pc); mark(name, v); toast(r.until ? `${pc} ne se mettra pas en veille avant ${new Date(r.until * 1000).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}.` : "Veille normale rétablie."); }
+      else { const r = await api.hub.awakeSet(+v, pc); mark(name, v); toast(r.until ? `${pc} ne se mettra pas en veille avant ${new Date(r.until * 1000).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" })}.` : "Veille normale rétablie."); }
     } catch (e) { toast(e.message, { kind: "err" }); }
   }));
   if (live) api.hub.awake(pc).then((r) => {
     if (!r.available) return body.querySelector("#cm-awake")?.closest("li").remove();
     if (!r.until) mark("awake", 0);
-    else $("#cm-awake", body).textContent = `${pc} éveillé jusqu'à ${new Date(r.until * 1000).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}`;
+    else $("#cm-awake", body).textContent = `${pc} éveillé jusqu'à ${new Date(r.until * 1000).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" })}`;
   }).catch(() => body.querySelector("#cm-awake")?.closest("li").remove());
   // si l'application Claude de ce PC montre cette conversation sur claude.ai, on propose de l'y ouvrir
   if (sid && live) api.hub.cloud().then((c) => {

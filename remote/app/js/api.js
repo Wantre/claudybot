@@ -48,8 +48,11 @@ function buildURL(path, q = {}, pc = cfg.pc) {
 // ---- cache local (stale-while-revalidate) pour les lectures : affichage instantané, revalidation par ETag
 const CACHEABLE = /^\/api\/(sessions|session\/|projects|agents|pcs|devices|limits|models|usage|tasks|routines|memory|files|search)/;
 let freshUntil = 0; const inflight = new Map();
+const KEEP = /^\/api\/(artifacts|cloud|conv|conv\/trash|changelog|forge|notify\/settings|tasks\/board|voice)$/;
 async function req(method, path, o = {}) {
   if (method !== "GET") { const r = await reqNet(method, path, o); freshUntil = Date.now() + 2500; return r; }   // après une modification : relire le réseau
+  if (KEEP.test(path) && !o.q?.force && !o.q?.check && Date.now() > freshUntil)
+    return Cache.kept(buildURL(path, o.q, o.pc === undefined ? cfg.pc : o.pc), () => reqNet(method, path, o));
   if (!CACHEABLE.test(path) || o.fresh) return reqNet(method, path, o).then((d) => { if (CACHEABLE.test(path)) Cache.put(buildURL(path, o.q, o.pc === undefined ? cfg.pc : o.pc), d); return d; });
   const key = buildURL(path, o.q, o.pc === undefined ? cfg.pc : o.pc);
   const hit = await Cache.get(key);
@@ -110,16 +113,22 @@ async function reqNet(method, path, { q, body, timeout = 20000, pc, etag, onEtag
 }
 
 // ---------------------------------------------------------------- live
+// Dernière identité confirmée par le PC : elle permet d'ouvrir tout de suite (et hors ligne) sur ce qui est gardé ici.
+// Oubliée à la déconnexion, et au bout de 7 jours sans nouvelles du PC.
+const ME_KEY = "cbr.me", ME_MS = 7 * 86400000;
+const keepMe = (me) => { try { if (me && me.authed) localStorage.setItem(ME_KEY, JSON.stringify({ t: Date.now(), me })); else localStorage.removeItem(ME_KEY); } catch { /* stockage plein */ } };
+const knownMe = () => { try { const s = JSON.parse(localStorage.getItem(ME_KEY)); return s && Date.now() - s.t < ME_MS ? s.me : null; } catch { return null; } };
+
 export const Live = {
   name: "live", me: null,
-  async me_() { const me = await req("GET", "/api/me", { timeout: 6000 }); Live.me = me; return me; },
+  async me_() { const me = await req("GET", "/api/me", { timeout: 6000 }); Live.me = me; keepMe(me); return me; },
   login: (pin) => req("POST", "/api/login", { body: { pin } }),
   setupPin: (pin) => req("POST", "/api/pin/setup", { body: { pin } }),
   devices: () => req("GET", "/api/devices", { timeout: 15000 }),
   pcLink: () => req("GET", "/api/pcs/link", { timeout: 20000, pc: null }),
   pcAct: (body, timeout = 320000) => req("POST", "/api/pcs/act", { body, timeout, pc: null }),
   serverLogs: ({ pc, level, q, n = 300, source } = {}) => req("GET", "/api/logs", { q: { level, q, n, source }, pc: pc || cfg.pc, timeout: 15000 }),
-  logout: () => req("POST", "/api/logout", { body: {} }).finally(() => { Cache.clear(); try { caches.delete("cbr-media-1"); } catch { /* ignore */ } }),
+  logout: () => req("POST", "/api/logout", { body: {} }).finally(() => { keepMe(null); Cache.clear(); try { caches.delete("cbr-media-1"); } catch { /* ignore */ } }),
   pcs: () => req("GET", "/api/pcs").then((d) => d.pcs),
   projects: () => req("GET", "/api/projects").then((d) => d.projects),
   sessions: ({ project, q, limit = 100, all } = {}) => req("GET", "/api/sessions", { q: { project, q, limit, all: all ? 1 : undefined }, ...(all ? { pc: null } : {}) }).then((d) => d.sessions),
@@ -230,12 +239,23 @@ export const api = {
   async init() {
     const p = new URLSearchParams(location.search);
     if (p.has("mock") || p.has("demo") || cfg.forceDemo || location.protocol === "file:") return this.useDemo("forcé");
+    const known = knownMe();
+    if (known) { this.me = Live.me = known; this.mode = "live"; return { mode: "live", me: known, early: true }; }   // confirmé ensuite par verify()
     try {
       this.me = await Live.me_(); this.mode = "live";
       return { mode: "live", me: this.me };
     } catch (e) {
       if (e.status === 403) { this.mode = "live"; return { mode: "refused", reason: e.body && e.body.reason }; }
       return this.useDemo(e.message);
+    }
+  },
+  /** Après une ouverture immédiate : ce que le PC en dit vraiment. */
+  async verify() {
+    try { this.me = await Live.me_(); return { me: this.me }; }
+    catch (e) {
+      if (e.status === 403) { keepMe(null); return { refused: (e.body && e.body.reason) || "" }; }
+      if (e.status === 401) { keepMe(null); return { me: { ...this.me, authed: false } }; }
+      return { offline: true };
     }
   },
   async useDemo(why) { this.mode = "demo"; this.me = await Mock.me_(); return { mode: "demo", me: this.me, why }; },

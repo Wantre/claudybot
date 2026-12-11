@@ -1,5 +1,6 @@
 // ClaudyBot : accès aux routes comptes / contexte / stockage / import / assistant (+ données de démo hors ligne).
 import { api, cfg, Live } from "../api.js";
+import * as Cache from "../cache.js";
 
 const LOCAL_ONLY = new Set(["/api/setup"]);
 async function req(method, path, { q = {}, body, timeout = 30000, pc } = {}) {
@@ -17,10 +18,31 @@ async function req(method, path, { q = {}, body, timeout = 30000, pc } = {}) {
   if (!r.ok) { const err = new Error((d && d.error) || `Erreur ${r.status}`); err.status = r.status; throw err; }
   return d;
 }
-const G = (p, q, o) => (api.mode === "live" ? req("GET", p, { q, ...o }) : Promise.resolve(DEMO.get(p, q)));
-const P = (p, body, o) => (api.mode === "live" ? req("POST", p, { body: body || {}, ...o }) : Promise.resolve(DEMO.post(p, body || {})));
+// lectures d'affichage gardées sur l'appareil (rien de vivant : ni tours, ni autorisations, ni progression)
+const KEEP = /^\/api\/(away|home|setup|storage|accounts|accounts\/usage|ext\/skills|ext\/plugins|ext\/mcp|connectors|studio\/agents|studio\/gallery|groups|checkin)$/;
+let posted = 0;
+const G = (p, q, o) => {
+  if (api.mode !== "live") return Promise.resolve(DEMO.get(p, q));
+  const net = () => req("GET", p, { q, ...o });
+  if (!KEEP.test(p) || q?.force || Date.now() - posted < 5000) return net();   // après une action : l'état réel, pas l'ancien
+  return Cache.kept(`cb:${o?.pc ?? cfg.pc ?? ""}:${p}?${new URLSearchParams(q || {})}`, net);
+};
+const keyOf = (p) => `cb:${cfg.pc || ""}:${p}`;
+/** Lecture « d'abord ce qu'on sait » : paint(données, ancien) est appelé avec la copie gardée (sans réseau), puis avec la réponse. */
+async function stale(path, paint) {
+  if (api.mode !== "live") { paint(await G(path), false); return; }
+  const key = keyOf(path), old = await Cache.get(key).catch(() => null);
+  if (old) paint(old.data, true);
+  try {
+    const data = await req("GET", path, {});
+    Cache.put(key, data);
+    if (!old || JSON.stringify(old.data) !== JSON.stringify(data)) paint(data, false);
+  } catch (e) { if (!old) throw e; }
+}
+const P = (p, body, o) => { posted = Date.now(); return api.mode === "live" ? req("POST", p, { body: body || {}, ...o }).finally(() => { posted = Date.now(); }) : Promise.resolve(DEMO.post(p, body || {})); };
 
 export const cb = {
+  stale,
   accounts: () => G("/api/accounts"),
   usage: () => G("/api/accounts/usage"),
   addLogin: (label, email) => P("/api/accounts", { action: "create-login", label, email }, { timeout: 45000 }),

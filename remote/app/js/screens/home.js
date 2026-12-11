@@ -1,5 +1,6 @@
 // Tableau (2.13) : premier écran de l'app. En-tête « crépuscule » (salutation, phrase d'état, demande directe à un agent),
 // puis ce qui demande Monsieur (autorisations, configuration), ce qui tourne, ce qu'il peut reprendre, son forfait et ses PC.
+import { locale, current } from "../i18n.js";
 import { awayCard } from "./absence.js";
 import { openArtefact, artefactURL } from "../artifacts.js";
 import { api, cfg, saveCfg } from "../api.js";
@@ -14,7 +15,7 @@ import { cb } from "../claudy/api.js";
 import { canLocate, WANTS_LOC } from "../geo.js";
 
 const PICK_KEY = "cbr.tableau.agent";
-const hm = (iso) => new Date(iso).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }).replace(":", " h ");
+const hm = (iso) => new Date(iso).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" }).replace(":", current() === "fr" ? " h " : ":");
 const plural = (n, one, many) => (n === 1 ? one : many.replace("%n", n));
 
 export async function render(root, { setBar }) {
@@ -22,7 +23,7 @@ export async function render(root, { setBar }) {
   root.classList.add("tb-screen");
   const d = new Date(), hr = d.getHours();
   const hello = hr < 5 ? "Bonne nuit" : hr < 18 ? "Bonjour" : "Bonsoir";
-  const day = d.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" });
+  const day = d.toLocaleDateString(locale(), { weekday: "long", day: "numeric", month: "long" });
   root.innerHTML = `<div class="scroll tb" id="home-scroll">
     <section class="tb-hero" aria-labelledby="tb-greet">
       <span class="tb-orbit" aria-hidden="true">${markSVG({ size: 220, cls: "idle" })}</span>
@@ -154,7 +155,9 @@ export async function render(root, { setBar }) {
   };
 
   async function load() {
-    const [sessions, runs, pending] = await Promise.all([api.sessions({ limit: 4 }).catch(() => []), api.runs().catch(() => state.runs), api.permissions().catch(() => state.pending)]);
+    // les conversations gardées s'affichent même si le PC ne répond pas : les tours et les demandes n'attendent pas plus d'une seconde
+    const soon = (p, fallback) => Promise.race([p.catch(() => fallback), new Promise((ok) => setTimeout(() => ok(fallback), 900))]);
+    const [sessions, runs, pending] = await Promise.all([api.sessions({ limit: 4 }).catch(() => []), soon(api.runs(), state.runs), soon(api.permissions(), state.pending)]);
     set({ runs, pending });
     $("#recent", root).innerHTML = sessions.slice(0, 4).map((s) => convoRow(s)).join("") || `<li class="tb-empty">Aucune conversation pour l'instant. Écrivez votre première demande juste au-dessus.</li>`;
   }

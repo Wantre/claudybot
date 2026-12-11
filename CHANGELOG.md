@@ -4,6 +4,21 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), ver
 
 ## [Non publié]
 
+## [2.25.0] — 2026-12-11
+Serveur 2.25.0, APK 1.12.0.
+
+### Ajouté
+- **Citer** : sélectionner du texte ouvre un menu (copier, citer, retenir, lire) ; glisser un message vers la droite (ou le bouton de réponse sur PC) y répond. La demande reprend le passage et son moment.
+- **Mises à jour automatiques** (option, par PC) : notification quand une version sort ; installation quand le PC est libre, retour arrière si elle ne démarre pas.
+- **Anglais et espagnol**, selon la langue de l'appareil ou au choix dans les réglages.
+- **Ouverture hors ligne** : l'application et les écrans déjà vus s'ouvrent sans attendre le PC.
+
+### Changé
+- Écran Agents et listes affichés tout de suite avec ce qui est déjà sur l'appareil ; liste des conversations bien plus rapide à relire côté PC.
+
+### Corrigé
+- Plusieurs libellés placés après une icône n'étaient pas traduisibles.
+
 ## [2.24.0] — 2026-12-11
 Serveur 2.24.0, APK 1.11.0 (inchangé), premier logiciel Windows.
 

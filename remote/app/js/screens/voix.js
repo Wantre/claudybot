@@ -1,5 +1,6 @@
 // Réglages « Voix » (2.19) : comment ClaudyBot écoute et répond. Deux onglets (Écoute, Parole), la langue, les modèles
 // gratuits à télécharger sur le PC actif, leurs mises à jour, et les services facultatifs (ElevenLabs, serveur vocal).
+import { locale } from "../i18n.js";
 import { api, cfg } from "../api.js";
 import { state } from "../state.js";
 import { $, $$, el, esc, toast, haptic, sheet, confirmSheet, skeleton, when } from "../ui.js";
@@ -7,7 +8,7 @@ import { icon } from "../icons.js";
 import { engines, saveEngines, LANGS, langName, langCode, createListener, createSpeaker, phrase } from "../speech.js";
 import { voiceSheet, voiceOf } from "../voice.js";
 
-const size = (b) => (b >= 1e9 ? `${(b / 1e9).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} Go` : `${Math.max(1, Math.round(b / 1e6))} Mo`);
+const size = (b) => (b >= 1e9 ? `${(b / 1e9).toLocaleString(locale(), { maximumFractionDigits: 1 })} Go` : `${Math.max(1, Math.round(b / 1e6))} Mo`);
 const BUSY = ["queued", "engine", "downloading", "extracting", "testing"];
 const STEP = { queued: "En attente", engine: "Installation du moteur", downloading: "Téléchargement", extracting: "Décompression", testing: "Essai du modèle" };
 const speaks = (m, code) => m.langs.includes("*") || m.langs.includes(code);

@@ -144,7 +144,7 @@ export async function render(root, { setBar, query }) {
   q.addEventListener("input", paint);
   pullToRefresh($("#ag-scroll", root), () => load(true));
 
-  async function loadGroups() { try { groups = (await cb.groups()).groups || []; paint(); } catch { /* ancien serveur */ } }
+  async function loadGroups() { try { await cb.stale("/api/groups", (d) => { groups = d.groups || []; paint(); }); } catch { /* ancien serveur */ } }
   async function loadStatus() {
     try { const s = (await cb.agentsStatus()).status || {}; if (JSON.stringify(s) !== JSON.stringify(status)) { status = s; paint(); } } catch { /* ancien serveur */ }
   }
@@ -152,14 +152,17 @@ export async function render(root, { setBar, query }) {
   window.addEventListener("cb-checkin", onCheckin);
 
   async function load(fresh) {
-    try { data = await cb.home(fresh); paint(); }
+    try {
+      if (fresh) { data = await cb.home(fresh); paint(); }
+      else await new Promise((ok, no) => { cb.stale("/api/home", (d) => { data = d; paint(); ok(); }).then(ok, no); });
+    }
     catch (e) {
       if (!data) list.innerHTML = e.status === 404
         ? emptyState({ title: "Serveur à mettre à jour", text: "Ce PC n'a pas encore l'accueil Agents (ClaudyBot 2.5)." })
         : `<p class="ag-empty" role="alert">${esc(e.message)}</p>`;
     }
   }
-  await load();
+  load();
   loadGroups(); loadStatus();
   cb.checkin().then((c) => { checkFreq = c.freq || "off"; paint(); }).catch(() => {});
   const idle = () => document.visibilityState === "visible" && !document.querySelector(".sheet-wrap");

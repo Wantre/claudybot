@@ -1,4 +1,5 @@
 // Utilitaires d'interface : DOM, réglages, toasts, feuilles modales, haptique, gestes.
+import { locale } from "./i18n.js";
 import { icon } from "./icons.js";
 export { esc } from "./md.js";
 export const $ = (s, el = document) => el.querySelector(s);
@@ -32,17 +33,17 @@ export function when(iso) {
   const d = new Date(iso), now = new Date(), s = (now - d) / 1000;
   if (s < 50) return "à l'instant";
   if (s < 3600) return `il y a ${Math.round(s / 60)} min`;
-  if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+  if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" });
   const y = new Date(now); y.setDate(now.getDate() - 1);
   if (d.toDateString() === y.toDateString()) return "hier";
-  if (s < 6 * 86400) return d.toLocaleDateString("fr-FR", { weekday: "long" });
-  return d.toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
+  if (s < 6 * 86400) return d.toLocaleDateString(locale(), { weekday: "long" });
+  return d.toLocaleDateString(locale(), { day: "numeric", month: "short" });
 }
 export function dayBucket(iso) {
   const d = new Date(iso), now = new Date(); const days = Math.floor((new Date(now.toDateString()) - new Date(d.toDateString())) / 864e5);
   return days <= 0 ? "Aujourd'hui" : days === 1 ? "Hier" : days < 7 ? "Cette semaine" : days < 31 ? "Ce mois-ci" : "Plus ancien";
 }
-export const money = (v) => (v == null ? "—" : v.toLocaleString("fr-FR", { minimumFractionDigits: v < 1 ? 3 : 2, maximumFractionDigits: v < 1 ? 3 : 2 }) + " $");
+export const money = (v) => (v == null ? "—" : v.toLocaleString(locale(), { minimumFractionDigits: v < 1 ? 3 : 2, maximumFractionDigits: v < 1 ? 3 : 2 }) + " $");
 
 // ---------- toasts
 export function toast(text, { kind = "", action, onAction, ms = 2800, id = "" } = {}) {

@@ -1,4 +1,6 @@
 // Chat en streaming : historique, deltas, réflexion, appels d'outils repliables, diffs, cartes de permission, arrêt.
+import { t as tr } from "../i18n.js";
+import { locale } from "../i18n.js";
 import { api, cfg } from "../api.js";
 import { guestSheet } from "../guest.js";
 import { convMenu } from "../convmenu.js";
@@ -21,6 +23,8 @@ import { agentAvatar } from "../avatar.js";
 import { groupSheet, suggestCard, stackAvatars } from "../team.js";
 import { ensureConnectors, connectorTool, appIcon } from "../connectors.js";
 import { newCid, queueSend, unqueue } from "../outbox.js";
+import { setupQuotes, splitQuotes, quoteCards, findQuoted } from "../quote.js";
+import { createSpeaker } from "../speech.js";
 import { sheet } from "../ui.js";
 
 // Médias cités dans un message ou un outil (captures, images lues/écrites, PDF…) : vignettes cliquables.
@@ -79,7 +83,7 @@ export function groupLabel(g) {
   const c = g._c || {}, parts = [];
   if (c.think) parts.push("réflexion");
   for (const k of ["cmd", "new", "edit", "read", "find", "web", "agent", "todo", "other"]) if (c[k]) parts.push(GLAB[k][c[k] > 1 ? 1 : 0].replace("{n}", c[k]));
-  const s = parts.join(", "); return s ? s[0].toUpperCase() + s.slice(1) : "Travail";
+  const s = parts.map((x) => tr(x)).join(", "); return s ? s[0].toUpperCase() + s.slice(1) : "Travail";
 }
 
 const parse = (s) => { if (s && typeof s === "object") return s; try { return JSON.parse(s); } catch { return null; } };
@@ -216,8 +220,8 @@ export async function render(root, { params, query, setBar }) {
     try {
       const L = usageL = await api.limits(); const s = L.session || {}, w = L.week || {};
       const five = s.pct != null, p = five ? s.pct : w.pct;
-      const at = five && s.end ? ` · réinitialisation à ${new Date(s.end).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}`
-        : !five && w.resets_at ? ` · jusqu'au ${new Date(w.resets_at).toLocaleDateString("fr-FR", { weekday: "short", day: "numeric" })}` : "";
+      const at = five && s.end ? ` · réinitialisation à ${new Date(s.end).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" })}`
+        : !five && w.resets_at ? ` · jusqu'au ${new Date(w.resets_at).toLocaleDateString(locale(), { weekday: "short", day: "numeric" })}` : "";
       c.querySelector("span").textContent = p != null ? `${five ? "5 h" : "Sem."} ${Math.round(p)} %` : "Forfait";
       c.querySelector("b").style.width = Math.min(100, p || 0) + "%";
       c.dataset.level = p == null ? "" : p >= 90 ? "hi" : p >= 70 ? "mid" : "lo";
@@ -256,7 +260,10 @@ export async function render(root, { params, query, setBar }) {
   const userMsg = (text, ts, files = []) => {
     grp = null;
     const m = el(`<div class="msg user"><div class="bubble"></div><time></time></div>`);
-    $(".bubble", m).innerHTML = mentionChips(md(text));
+    const said = splitQuotes(text);
+    $(".bubble", m).innerHTML = mentionChips(md(said.rest));
+    if (said.quotes.length) m.insertBefore(quoteCards(said.quotes, goTo), $(".bubble", m));
+    if (ts) m.dataset.ts = ts; else m.dataset.ts = new Date().toISOString();
     // pièces jointes à côté de la bulle (pas dedans) : leur nom reste lisible et rien ne déborde
     if (files.length) { const ab = attachBlock(files.map((f) => ({ name: f.name, kind: f.kind === "image" && f.url ? "image" : kindOf(f.name), url: f.url, dl: f.url }))); if (ab) m.insertBefore(ab, $(".bubble", m)); }
     const mr = mediaRow(text, [], VIEWABLE); if (mr) m.insertBefore(mr, $("time", m));
@@ -485,7 +492,7 @@ export async function render(root, { params, query, setBar }) {
         api.addInbox({ id: "ask-" + ev.id, kind: "perm", title: ev.t === "secret" ? "Secret demandé" : "Question", body: [ev.question || ev.label, ev.detail].filter(Boolean).join(" : ").slice(0, 200), href: "#/chat/" + encodeURIComponent(sid || "") }); break;
       case "ask_done": case "secret_done": resolveAsk(thread, ev.id, ev.answered); break;
       case "limits": {   // valeurs exactes poussées par le CLI pendant le tour
-        const at = ev.resets_at ? new Date((typeof ev.resets_at === "number" ? ev.resets_at * 1000 : ev.resets_at)).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }) : "";
+        const at = ev.resets_at ? new Date((typeof ev.resets_at === "number" ? ev.resets_at * 1000 : ev.resets_at)).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" }) : "";
         if (ev.status === "rejected") t.append(el(`<p class="turn-err" role="alert">${icon("alert")}<span>Limite du compte atteinte${at ? " · reprise à " + at : ""}</span></p>`));
         else if (ev.status === "allowed_warning") toast(`Limite bientôt atteinte${at ? " (réinitialisation à " + at + ")" : ""}`);
         break; }
@@ -567,7 +574,7 @@ export async function render(root, { params, query, setBar }) {
   const heldBox = el(`<div class="held" aria-live="polite"></div>`);
   function holdBack(b) {
     const w = el(`<p class="held-msg">${icon("clock")}<span></span><button type="button" class="btn small ghost">Annuler</button></p>`);
-    $("span", w).textContent = "Après ce tour : " + (b.display || b.message).slice(0, 160);
+    $("span", w).textContent = "Après ce tour : " + splitQuotes(b.display || b.message).rest.slice(0, 160);
     const item = { b, w };
     $("button", w).onclick = () => {
       held.splice(held.indexOf(item), 1); w.remove(); composer.addText(b.display || "");
@@ -585,6 +592,14 @@ export async function render(root, { params, query, setBar }) {
   function takeBack() {
     composer.addText(held.map((x) => x.b.display || "").filter(Boolean).join("\n\n"));
     held.splice(0).forEach((x) => x.w.remove());
+  }
+
+  /** Carte de citation : retour au message cité. */
+  function goTo(q) {
+    const hit = findQuoted(thread, q);
+    if (!hit) return toast("Ce passage n'est plus affiché (conversation résumée).");
+    follow(false); hit.scrollIntoView({ block: "center", behavior: "smooth" });
+    const msg = hit.closest(".msg"); msg.classList.remove("flash"); void msg.offsetWidth; msg.classList.add("flash");
   }
 
   function attach(runId, from = 0) {
@@ -608,7 +623,7 @@ export async function render(root, { params, query, setBar }) {
     box.append(b);
     const queue = async (at) => {
       const r = await api.resumeAdd({ session_id: id, agent: lastAgent || session?.agent?.slug || agentQ?.slug || undefined, at });
-      b.replaceWith(el(`<p class="turn-err soft" role="status">${icon("clock")}<span>Reprise prévue le ${esc(new Date(r.item.at).toLocaleString("fr-FR", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }))}. <a href="#/limites">Voir ou annuler</a></span></p>`));
+      b.replaceWith(el(`<p class="turn-err soft" role="status">${icon("clock")}<span>Reprise prévue le ${esc(new Date(r.item.at).toLocaleString(locale(), { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }))}. <a href="#/limites">Voir ou annuler</a></span></p>`));
       haptic([8, 30, 8]);
     };
     b.onclick = async () => {
@@ -680,6 +695,13 @@ export async function render(root, { params, query, setBar }) {
       if (k === "stop") composer.el.querySelector("#stop")?.click();
     },
   });
+  let speaker = null;
+  const dropQuotes = setupQuotes({
+    thread, scroller: cs,
+    onQuote: (q) => composer.addQuote(q),
+    onKeep: (text) => api.saveMemory({ scope: "Préférences", text: text.slice(0, 600) }).then(() => toast("Ajouté à la mémoire."), (e) => toast(e.message, { kind: "err" })),
+    onRead: (text) => { speaker ||= createSpeaker(); speaker.stop(); speaker.say([text.slice(0, 3000)], { voice: "", rate: 1, pitch: 1 }); },
+  });
   await Promise.race([ensureConnectors(), new Promise((r) => setTimeout(r, 1200))]);   // icônes des applications dans le fil
   root.append(composer.el);
   if (!query.get("text")) composer.draft(draftId(sid));
@@ -709,13 +731,16 @@ export async function render(root, { params, query, setBar }) {
     }
     if (it.role === "user" && it.kind === "text") {
       if (lastUser && lastUser._ts === it.ts && !lastUser._text && lastUser._imgs?.length) {   // texte du même message, après ses images
-        lastUser._text = true; $(".bubble", lastUser).innerHTML = md(it.text); turn = null; return;
+        const said = splitQuotes(it.text);
+        lastUser._text = true; $(".bubble", lastUser).innerHTML = md(said.rest);
+        if (said.quotes.length) lastUser.insertBefore(quoteCards(said.quotes, goTo), $(".bubble", lastUser));
+        turn = null; return;
       }
       lastUser = userMsg(it.text, it.ts); lastUser._ts = it.ts; lastUser._imgs = []; lastUser._text = true; turn = null;
     }
     else if (it.kind === "compact") { thread.append(el(`<p class="compact-mark"><span>Contexte résumé par Claude Code, la conversation continue</span></p>`)); turn = null; lastUser = null; }
     else if (it.kind === "thinking") addThinking(it.text);
-    else if (it.kind === "text") addText(it.text);
+    else if (it.kind === "text") { const d = addText(it.text); if (it.ts) d.dataset.ts = it.ts; }
     else if (it.kind === "tool") { addTool(it.tool, it.text); if (it.files?.length) addShared(it.files, it.caption); }
     else if (it.kind === "tool_result") toolResult(it.text);
     else if (it.kind === "agent_reply") addAgentReply(it);
@@ -831,5 +856,5 @@ export async function render(root, { params, query, setBar }) {
   // boutons d'une réponse (bloc cbui « actions ») : envoyés comme un message de Monsieur
   const onCbSend = (e) => { if (typeof e.detail === "string" && e.detail.trim()) composer.sendText(e.detail); };
   window.addEventListener("cb-send", onCbSend);
-  return { leave: () => { alive = false; takeBack(); composer.leave(); closeStream && closeStream(); clearInterval(syncTimer); document.removeEventListener("visibilitychange", onVis); window.removeEventListener("cb-send", onCbSend); window.removeEventListener("cb-outbox-sent", onOutbox); } };
+  return { leave: () => { alive = false; dropQuotes(); speaker?.stop(); takeBack(); composer.leave(); closeStream && closeStream(); clearInterval(syncTimer); document.removeEventListener("visibilitychange", onVis); window.removeEventListener("cb-send", onCbSend); window.removeEventListener("cb-outbox-sent", onOutbox); } };
 }

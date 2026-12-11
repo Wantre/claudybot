@@ -18,20 +18,20 @@
 
 **ClaudyBot** est un serveur léger et une application (téléphone et ordinateur) pour reprendre, depuis n’importe où, vos conversations [Claude Code](https://docs.claude.com/en/docs/claude-code) qui tournent sur **vos propres PC**. Les projets et les clés restent sur vos machines : le téléphone parle à vos PC par votre réseau privé [Tailscale](https://tailscale.com), jamais par Internet ouvert.
 
-> Projet indépendant, non affilié à Anthropic. « Claude » et « Claude Code » sont des marques d’Anthropic. ClaudyBot pilote l’outil officiel `claude` déjà installé et connecté sur votre PC ; il ne contourne aucune limite. L’interface est en français. Les captures montrent des données d’exemple.
+> Projet indépendant, non affilié à Anthropic. « Claude » et « Claude Code » sont des marques d’Anthropic. ClaudyBot pilote l’outil officiel `claude` déjà installé et connecté sur votre PC ; il ne contourne aucune limite. L’interface existe en français, anglais et espagnol. Les captures montrent des données d’exemple.
 
-## Nouveau dans la 2.24
+## Nouveau dans la 2.25
 
-Un logiciel Windows à ouvrir, vos artefacts au même endroit, et le cloud de Claude à côté de vos PC.
+Citez un passage pour y revenir, laissez ClaudyBot se mettre à jour seul, et ouvrez vos écrans même quand le PC ne répond pas.
 
-<table><tr><td width="260" valign="top"><img src="docs/media/tel-artefacts.webp" alt="Galerie des artefacts publiés par Claude et ClaudyBot." width="240"></td><td valign="top">
+<table><tr><td width="260" valign="top"><img src="docs/media/tel-citation.webp" alt="Un passage sélectionné : copier, citer, retenir, lire." width="240"></td><td valign="top">
 <ul>
-<li><b>Logiciel Windows</b> : Un seul fichier : il vérifie Python, Claude Code et Tailscale, installe sans droits d’administrateur, puis sert d’application.</li>
-<li><b>Artefacts</b> : Les pages publiées par Claude sur vos PC, celles de ClaudyBot et vos fichiers, en une galerie. Isolées de l’application.</li>
-<li><b>Cloud Claude</b> : Lancer une tâche chez Anthropic, lui écrire, l’ouvrir sur claude.ai.</li>
-<li><b>Menu de conversation</b> : Dupliquer, partager, ranger par section, marquer non lu, style de réponse, corbeille avec retour.</li>
-<li><b>Nouveau projet</b> : Créer un dossier ou en ouvrir un existant, directement depuis l’application.</li>
-<li><b>Réglages rangés</b> : En tuiles : tout se voit sans défiler longtemps.</li>
+<li><b>Citer et répondre</b> : Sélectionnez un texte : copier, citer, retenir, lire. Glissez un message vers la droite pour y répondre : Claude retrouve ce moment.</li>
+<li><b>Mises à jour toutes seules</b> : Une notification quand une version sort. En option, le PC l’installe quand il est libre et relance ClaudyBot, avec retour arrière.</li>
+<li><b>Plus rapide, même coupé</b> : Les écrans s’ouvrent avec ce qui est déjà sur l’appareil, puis se mettent à jour.</li>
+<li><b>Trois langues</b> : Français, anglais et espagnol, selon l’appareil ou au choix.</li>
+<li><b>Lecture au calme</b> : Remontez pendant que Claude écrit : la page ne redescend plus toute seule.</li>
+<li><b>Et depuis la 2.24</b> : Logiciel Windows, artefacts, cloud de Claude, menu de conversation complet.</li>
 </ul>
 </td></tr></table>
 
@@ -154,7 +154,7 @@ ClaudyBot exécute des commandes sur vos machines : il est construit pour rester
 
 ## Limites connues
 
-- L’interface est en français uniquement.
+- Les notifications envoyées au téléphone et les écrans d’ouverture de l’application Android restent en français.
 - L’APK n’est pas sur le Play Store : c’est une coque WebView, signée par l’auteur.
 - Terminal, coffre, empreinte et sauvegardes chiffrées reposent sur Windows ; le script Linux et macOS est minimal.
 - L’installeur a été essayé dans un dossier vide, sans Tailscale ni historique, mais pas sur un PC neuf ; l’iPhone n’a pas été essayé.

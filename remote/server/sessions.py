@@ -1,5 +1,6 @@
 """Read Claude Code sessions from ~/.claude/projects/*/*.jsonl (read-only)."""
-import json, os, pathlib, datetime, re
+import json, os, pathlib, datetime, re, hashlib, threading, time
+from core import common
 
 _cache = {}
 
@@ -15,40 +16,96 @@ def _text_of(content):
             out.append(b.get("text", ""))
     return "\n".join(out)
 
+def unquoted(txt):
+    """Un message qui répond à un passage commence par la citation : on garde ce qui a été écrit ensuite."""
+    if not txt.startswith("> ↩ "):
+        return txt
+    lines = txt.split("\n")
+    while lines and (lines[0].startswith(">") or not lines[0].strip()):
+        lines.pop(0)
+    return "\n".join(lines) or txt
+
+# Aperçu de chaque conversation : seules les lignes ajoutées depuis la dernière fois sont relues, et le résultat est gardé
+# sur le disque. Sans cela, la première ouverture après un redémarrage relisait des centaines de mégaoctets.
+_saved = {"data": None, "dirty": False, "at": 0.0}
+_lock = threading.Lock()
+
+
+def _disk():
+    if _saved["data"] is None:
+        try:
+            _saved["data"] = common.load_json(common.state("sessions-meta.json"), {}) or {}
+        except Exception:
+            _saved["data"] = {}
+    return _saved["data"]
+
+
+def _flush(force=False):
+    if _saved["dirty"] and (force or time.time() - _saved["at"] > 20):
+        _saved.update(dirty=False, at=time.time())
+        try:
+            common.save_json(common.state("sessions-meta.json"), {k: v for k, v in list(_cache.items()) if os.path.exists(k)})
+        except OSError:
+            pass
+
+
+def _line(c, d):
+    t = d.get("type")
+    if t == "summary" and d.get("summary"):
+        c["title"] = d["summary"]
+    elif t in ("custom-title", "ai-title") and (d.get("customTitle") or d.get("title") or d.get("aiTitle")):
+        c["title"] = d.get("customTitle") or d.get("title") or d.get("aiTitle")
+    if t in ("user", "assistant") and not d.get("isSidechain") and not d.get("isMeta") and not d.get("isCompactSummary"):
+        c["cwd"] = d.get("cwd") or c["cwd"]
+        c["ts"] = d.get("timestamp") or c["ts"]
+        txt = _text_of((d.get("message") or {}).get("content"))
+        if t == "user":
+            txt = unquoted(user_text(txt))
+        if txt.strip() and not txt.startswith("<"):
+            c["n"] += 1
+            c["last"] = {"role": t, "text": txt[:240]}
+            if t == "user" and c["first"] is None:
+                c["first"] = txt[:120]
+
+
+def _read(f, st):
+    key = str(f)
+    c = _cache.get(key) or _disk().get(key)
+    if c and c.get("size") == st.st_size and c.get("mtime") == st.st_mtime:
+        _cache[key] = c
+        return c
+    with open(f, "rb") as h:
+        head = hashlib.sha1(h.read(400)).hexdigest()
+        if c:   # le fichier a seulement grandi ? même début, et la même fin à l'endroit où l'on s'était arrêté
+            h.seek(max(0, c["pos"] - 200))
+            if c["head"] != head and c["pos"] >= 400 or st.st_size < c["pos"] or hashlib.sha1(h.read(min(200, c["pos"]))).hexdigest() != c["tail"]:
+                c = None
+        c = dict(c) if c else {"pos": 0, "title": None, "first": None, "last": None, "cwd": None, "ts": None, "n": 0}
+        h.seek(c["pos"])
+        for raw in h:
+            try:
+                d = json.loads(raw.decode("utf-8", "replace"))
+            except Exception:
+                if not raw.endswith(b"\n"):
+                    break   # ligne en cours d'écriture : relue la prochaine fois
+                d = None
+            c["pos"] += len(raw)
+            if isinstance(d, dict):
+                _line(c, d)
+        h.seek(max(0, c["pos"] - 200))
+        c.update(size=st.st_size, mtime=st.st_mtime, head=head, tail=hashlib.sha1(h.read(min(200, c["pos"]))).hexdigest())
+    _cache[key] = c
+    _saved["dirty"] = True
+    return c
+
+
 def _meta(f: pathlib.Path):
     st = f.stat()
-    key = (str(f), st.st_mtime, st.st_size)
-    if key in _cache:
-        return _cache[key]
-    title = first_user = last = cwd = None
-    last_ts = None
-    n = 0
-    with open(f, encoding="utf-8", errors="replace") as h:
-        for line in h:
-            try:
-                d = json.loads(line)
-            except Exception:
-                continue
-            t = d.get("type")
-            if t in ("summary",) and d.get("summary"):
-                title = d["summary"]
-            elif t in ("custom-title", "ai-title") and (d.get("customTitle") or d.get("title") or d.get("aiTitle")):
-                title = d.get("customTitle") or d.get("title") or d.get("aiTitle")
-            if t in ("user", "assistant") and not d.get("isSidechain") and not d.get("isMeta") and not d.get("isCompactSummary"):
-                cwd = d.get("cwd") or cwd
-                last_ts = d.get("timestamp") or last_ts
-                txt = _text_of((d.get("message") or {}).get("content"))
-                if t == "user":
-                    txt = user_text(txt)
-                if txt.strip() and not txt.startswith("<"):
-                    n += 1
-                    last = {"role": t, "text": txt[:240]}
-                    if t == "user" and first_user is None:
-                        first_user = txt[:120]
-    m = {"id": f.stem, "project": f.parent.name, "cwd": cwd, "title": title or (first_user or "(sans titre)").split("\n")[0][:90],
-         "last": last, "updated": last_ts or datetime.datetime.fromtimestamp(st.st_mtime).astimezone().isoformat(), "messages": n}
-    _cache[key] = m
-    return m
+    with _lock:
+        c = _read(f, st)
+    return {"id": f.stem, "project": f.parent.name, "cwd": c["cwd"], "title": c["title"] or (c["first"] or "(sans titre)").split("\n")[0][:90],
+            "last": dict(c["last"]) if c["last"] else None, "updated": c["ts"] or datetime.datetime.fromtimestamp(st.st_mtime).astimezone().isoformat(),
+            "messages": c["n"]}
 
 def list_sessions(project=None, q=None, limit=200):
     base = claude_home() / "projects"
@@ -68,6 +125,8 @@ def list_sessions(project=None, q=None, limit=200):
                 continue
             out.append(m)
     out.sort(key=lambda m: m["updated"] or "", reverse=True)
+    with _lock:
+        _flush()
     return out[:limit]
 
 def list_projects():

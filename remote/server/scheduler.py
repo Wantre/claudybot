@@ -241,12 +241,16 @@ def tick(now=None):
         health.tick()
     except Exception as e:
         logs.exc("nouveautés", e)
-    try:   # mises à jour de ClaudyBot (une fois par jour) et sauvegarde chiffrée quotidienne
-        from remote.server import updater, safebox
+    try:   # mises à jour de ClaudyBot (toutes les 3 heures, installation automatique si demandée)
+        from remote.server import updater
         updater.tick()
+    except Exception as e:
+        logs.exc("mises à jour", e)
+    try:   # sauvegarde chiffrée quotidienne (une panne des mises à jour ne doit pas l'empêcher)
+        from remote.server import safebox
         safebox.tick()
     except Exception as e:
-        logs.exc("mises à jour et sauvegarde", e)
+        logs.exc("sauvegarde", e)
     try:   # tours remis à la réinitialisation du quota
         from remote.server import resume
         resume.tick()

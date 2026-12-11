@@ -147,7 +147,7 @@ export async function render(root, { setBar, query }) {
     body.innerHTML = `<ul class="set-list">${skeleton(2)}</ul>`;
     let d; try { d = await cb.mcpList(); } catch (e) { body.innerHTML = `<p class="note" role="alert">${esc(e.message)}</p>`; return; }
     if (!body.isConnected) return;
-    body.innerHTML = `<ul class="set-list" id="ex-mcp">${d.servers.map((s) => { const [l, c] = ST[s.status] || ST.unknown;
+    body.innerHTML = `<ul class="set-list" id="ex-mcp">${(d.servers || []).map((s) => { const [l, c] = ST[s.status] || ST.unknown;
         return `<li class="set-row sk-it"><button type="button" class="sk-open" data-s="${esc(s.name)}"><span class="set-ic">${icon(s.type === "stdio" ? "terminal" : "globe")}</span>
           <span class="set-main"><b>${esc(s.name)}</b><small class="mono">${esc(s.type)} · ${esc(s.url || s.command || "")}</small></span></button><span class="pill ${c}">${esc(l)}</span></li>`; }).join("")
         || `<li class="note">Aucun serveur ajouté à la main sur ce PC.</li>`}</ul>

@@ -1,6 +1,7 @@
 """Mises à jour de ClaudyBot depuis GitHub (2.21.0).
 - Source : les « releases » du dépôt (réglage remote.update.repo). Canal stable (versions publiées) ou bêta (préversions
-  comprises). Vérification une fois par jour ; rien n'est installé sans le geste de Monsieur.
+  comprises). Vérification toutes les 3 heures et notification. Rien n'est installé sans le geste de Monsieur, sauf s'il
+  active l'installation automatique : elle attend alors que le PC soit libre (aucun tour, terminal ni fenêtre prêtée).
 - Confiance : chaque version porte manifest.json + manifest.sig, signés par la clé privée du PC qui publie (au coffre).
   Sans signature valide pour la clé publique de release_key.py, la version est ignorée : un compte GitHub volé ne suffit pas.
   Le manifeste donne l'empreinte SHA-256 de chaque fichier téléchargé.
@@ -13,6 +14,8 @@ from remote.server import cng, release_key
 CODE = pathlib.Path(__file__).resolve().parents[2]
 VERSION, PORT = "0.0.0", 8791          # branchés par server.py
 RUNNING = lambda: 0                    # nombre de tours de Claude en cours
+OCCUPIED = lambda: None                # autre raison de ne pas redémarrer tout seul (terminal actif, fenêtre prêtée)
+EVERY = 3 * 3600
 NOTIFY = lambda title, body, url: None
 LOCK = threading.Lock()
 MAX_BUNDLE, MAX_APK, MAX_TOTAL = 60_000_000, 60_000_000, 250_000_000
@@ -89,7 +92,7 @@ def _entry(version, assets, release):
     if m.get("app") != "claudybot" or parse(m.get("version")) != parse(version):
         raise ValueError("manifeste d'une autre version")
     out = {"version": m["version"], "notes": str(m.get("notes") or "")[:4000], "published": release.get("published_at")}
-    for key in ("bundle", "apk"):
+    for key in ("bundle", "apk", "setup"):
         f = m.get(key)
         if not f:
             continue
@@ -104,7 +107,7 @@ def _entry(version, assets, release):
 def check(force=False):
     with LOCK:
         st = _state()
-        if not force and time.time() - (st.get("checked") or 0) < 86400:
+        if not force and time.time() - (st.get("checked") or 0) < EVERY:
             return status()
         channel = st.get("channel") if st.get("channel") in CHANNELS else "stable"
         latest, error = None, None
@@ -148,6 +151,7 @@ def status():
     newer = bool(latest and parse(latest["version"]) and parse(latest["version"]) > parse(VERSION))
     back = [r for r in _rollbacks() if r["version"] != VERSION]
     return {"current": VERSION, "repo": repo(), "channel": st.get("channel") or "stable", "auto_check": st.get("auto_check", True),
+            "auto_install": bool(st.get("auto_install")), "waiting": st.get("waiting") if newer and st.get("auto_install") else None,
             "checked": st.get("checked"), "error": st.get("error"), "available": latest["version"] if newer else None,
             "notes": latest["notes"] if latest else "", "published": (latest or {}).get("published"),
             "apk": ((latest or {}).get("apk") or {}).get("version"), "rollback": back[0] if back else None,
@@ -160,6 +164,12 @@ def set_settings(patch):
         kw.update(channel=patch["channel"], checked=0, latest=None, error=None)
     if "auto_check" in patch:
         kw["auto_check"] = bool(patch["auto_check"])
+    if "auto_install" in patch:
+        kw["auto_install"] = bool(patch["auto_install"])
+        if kw["auto_install"]:
+            kw.update(auto_check=True, checked=0, waiting=None)
+            if not _state().get("auto_install"):   # remettre l'option après l'avoir coupée : nouvel essai voulu
+                kw["failed"] = None
     _save(**kw)
     return status()
 
@@ -244,6 +254,25 @@ def _ready(force):
         raise ValueError("un tour de Claude est en cours sur ce PC : attendez sa fin")
 
 
+def _program(latest):
+    """Logiciel Windows installé à côté du serveur : remplacé par celui de la version (un .exe en cours d'usage se renomme)."""
+    f = latest.get("setup")
+    exe = common.root() / "app" / "ClaudyBot.exe"
+    if os.name != "nt" or not f or not exe.is_file():
+        return
+    try:
+        if hashlib.sha256(exe.read_bytes()).hexdigest() == f["sha256"]:
+            return
+        new, old = exe.with_name("ClaudyBot.exe.nouveau"), exe.with_name("ClaudyBot.exe.ancien")
+        _fetch(f, new, MAX_APK)
+        if old.exists():
+            old.unlink()
+        exe.rename(old)
+        new.rename(exe)
+    except (OSError, ValueError) as e:   # le serveur se met à jour même si le logiciel ne peut pas être remplacé
+        common.append_jsonl(common.state("changes.jsonl"), {"ts": common.iso(), "action": "logiciel non remplacé", "detail": str(e)[:200]})
+
+
 def _prune():
     for old in _rollbacks()[5:]:   # cinq copies de retour suffisent
         shutil.rmtree(common.state("rollback", old["id"]), ignore_errors=True)
@@ -263,6 +292,7 @@ def apply(version, force=False):
             extract(data, work / "new")
             if _code_version(work / "new") != version:
                 raise ValueError("le paquet n'annonce pas la version promise")
+            _program(latest)
             _prune()
             return _launch("mise à jour", work / "new", version)
         finally:
@@ -289,12 +319,44 @@ def apk():
     return dest
 
 
-def tick():
-    """Appelé par le planificateur : une vérification par jour, une notification par nouvelle version."""
-    st = _state()
-    if not st.get("auto_check", True) or time.time() - (st.get("checked") or 0) < 86400:
+def _announce():
+    """Après un redémarrage : dire ce que la mise à jour a donné, une seule fois."""
+    r = common.load_json(common.state("update-result.json"), None)
+    if not r or r.get("ts") == _state().get("announced"):
         return
-    out = check(True)
-    if out["available"] and _state().get("notified") != out["available"]:
-        _save(notified=out["available"])
-        NOTIFY("Mise à jour de ClaudyBot", f"Version {out['available']} prête à installer.", "/#/maj")
+    kw = {"announced": r.get("ts")}
+    if r.get("state") == "réussie":
+        NOTIFY("ClaudyBot est à jour", f"Version {r.get('to')} installée sur ce PC.", "/#/maj")
+    else:
+        kw["failed"] = r.get("to")   # une version qui n'a pas démarré n'est jamais réessayée toute seule
+        NOTIFY("Mise à jour non installée", f"La version {r.get('to')} n'a pas démarré : la {r.get('from')} est restée.", "/#/maj")
+    _save(**kw)
+
+
+def tick():
+    """Appelé par le planificateur : vérifie, prévient une fois par version, installe si c'est demandé et que le PC est libre."""
+    _announce()
+    st = _state()
+    if not st.get("auto_check", True):
+        return
+    out = check()
+    version = out["available"]
+    if not version:
+        return
+    st = _state()
+    auto = bool(st.get("auto_install")) and out["can_apply"] and st.get("failed") != version
+    if st.get("notified") != version:
+        _save(notified=version)
+        NOTIFY("Mise à jour de ClaudyBot", f"Version {version} : elle s'installera dès que le PC sera libre." if auto else f"Version {version} prête à installer.", "/#/maj")
+    if not auto:
+        return
+    why = "un tour de Claude est en cours" if RUNNING() else OCCUPIED()
+    if why or BUSY["state"]:
+        if st.get("waiting") != why:
+            _save(waiting=why)
+        return
+    _save(waiting=None, tried=time.time())
+    try:
+        apply(version)
+    except (ValueError, OSError) as e:
+        _save(waiting=str(e)[:160])

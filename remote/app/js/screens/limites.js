@@ -1,15 +1,16 @@
 // Limites : pourcentages et réinitialisations EXACTS du compte Claude (lus par le CLI, comme /usage), jetons des journaux locaux.
 // Aucune estimation n'est présentée comme un plafond : sans valeur exacte, l'écran dit pourquoi.
+import { locale } from "../i18n.js";
 import { api } from "../api.js";
 import { $, $$, esc, skeleton, toast, haptic, pullToRefresh, money } from "../ui.js";
 import { icon } from "../icons.js";
 import { MODEL_META } from "./common.js";
 
-const nf = new Intl.NumberFormat("fr-FR");
+const nf = new Intl.NumberFormat(locale());
 export const tok = (n) => (n == null ? "—" : n >= 1e6 ? (n / 1e6).toFixed(n >= 1e7 ? 0 : 1).replace(".", ",") + " M" : n >= 1e3 ? Math.round(n / 1e3) + " k" : String(n));
 export function dur(s) { s = Math.max(0, Math.round(s)); const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60); return d ? `${d} j ${h} h` : h ? `${h} h ${String(m).padStart(2, "0")}` : `${m} min`; }
-const hhmm = (iso) => new Date(iso).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
-const dayTime = (iso) => new Date(iso).toLocaleString("fr-FR", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+const hhmm = (iso) => new Date(iso).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" });
+const dayTime = (iso) => new Date(iso).toLocaleString(locale(), { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 const level = (p) => (p == null ? "" : p >= 90 ? "hi" : p >= 70 ? "mid" : "lo");
 const pct = (p) => (p == null ? "—" : String(p).replace(".", ","));
 const tag = (est) => est ? `<span class="tag preview" title="Valeur exacte indisponible">indisponible</span>` : `<span class="tag ok" title="Valeur exacte du compte Claude (comme /usage)">exact</span>`;
@@ -61,9 +62,9 @@ export async function render(root, { setBar }) {
       <section class="sec"><div class="sec-head"><h2 class="sec-title">Par jour · 14 jours</h2><span class="tag">journaux de ce PC</span></div>
         <div class="card days"><div class="bars14" role="img" aria-label="Jetons par jour">${L.days.map((d, i) => `<span class="bar-col"><span class="bar ${i === L.days.length - 1 ? "now" : ""}" data-h="${Math.max(3, Math.round(100 * d.tokens / max))}"></span><small>${d.date.slice(8)}</small></span>`).join("")}</div>
         <table class="daytab"><thead><tr><th>Jour</th><th>Jetons</th><th>Entrée / sortie</th><th title="Au tarif API public, à titre indicatif">Équiv. API</th></tr></thead><tbody>${[...L.days].reverse().filter((d) => d.msgs).slice(0, 10).map((d) =>
-          `<tr><td>${new Date(d.date + "T12:00").toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short" })}</td><td>${tok(d.tokens)}</td><td class="mono">${tok(d.input)} / ${tok(d.output)}</td><td>${money(d.cost)}</td></tr>`).join("") || `<tr><td colspan="4" class="muted">Aucune activité récente.</td></tr>`}</tbody></table></div></section>
+          `<tr><td>${new Date(d.date + "T12:00").toLocaleDateString(locale(), { weekday: "short", day: "numeric", month: "short" })}</td><td>${tok(d.tokens)}</td><td class="mono">${tok(d.input)} / ${tok(d.output)}</td><td>${money(d.cost)}</td></tr>`).join("") || `<tr><td colspan="4" class="muted">Aucune activité récente.</td></tr>`}</tbody></table></div></section>
       <section class="sec"><div class="sec-head"><h2 class="sec-title">Par modèle · 7 jours</h2></div><ul class="legend card lim-models">${L.by_model.map((m) => `<li><span class="sw ${MODEL_META[m.family]?.cls || ""}" aria-hidden="true"></span>${esc(MODEL_META[m.family]?.name || m.family)}<b>${tok(m.tokens)}</b><small>équiv. API ${money(m.cost)}</small></li>`).join("") || `<li class="muted">Aucune donnée.</li>`}</ul></section>
-      <details class="adv"><summary>D'où viennent ces chiffres ?</summary><p class="note">${esc(L.note || "")} ${nf.format(L.events)} messages locaux analysés.</p></details>`;
+      <details class="adv"><summary>D'où viennent ces chiffres ?</summary><p class="note"><span>${esc(L.note || "")}</span> <span>${nf.format(L.events)} messages locaux analysés.</span></p></details>`;
     paintBars(root); $$("[data-h]", root).forEach((e) => { e.style.height = e.dataset.h + "%"; });
     paintAccts();
     paintResume();

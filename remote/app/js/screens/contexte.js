@@ -1,4 +1,5 @@
 // Fenêtre de contexte : jauge du fil, choix Auto / 200K / 400K / 1M (selon le modèle et l'abonnement), suggestion.
+import { locale } from "../i18n.js";
 import { $, $$, el, esc, toast, haptic, sheet } from "../ui.js";
 import { icon } from "../icons.js";
 import { cb, fmtTok } from "../claudy/api.js";
@@ -11,8 +12,8 @@ export function gauge(v) {
 }
 export const paintGauge = (root) => $$("[data-dash]", root).forEach((c) => c.setAttribute("stroke-dasharray", `${c.dataset.dash} 100`));
 
-const hm = (iso) => new Date(iso).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
-const dshort = (iso) => new Date(iso).toLocaleString("fr-FR", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+const hm = (iso) => new Date(iso).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" });
+const dshort = (iso) => new Date(iso).toLocaleString(locale(), { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 /** Forfait Claude (exact, comme /usage) : session 5 h et semaine. */
 export function usageBlock(L) {
   if (!L) return "";

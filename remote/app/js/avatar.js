@@ -1,5 +1,6 @@
 // Avatars d'agents ClaudyBot : neuf formes douces (thème Claude), deux yeux, couleur stable par agent.
 // Les formes sont dessinées ici (pas d'image tirée d'une autre app). Donnée serveur : { shape, color, emoji? }.
+import { locale } from "./i18n.js";
 import { esc } from "./ui.js";
 
 const PATHS = {
@@ -35,9 +36,9 @@ export function shortTime(iso) {
   if (!iso) return "";
   const d = new Date(iso), now = new Date();
   if (isNaN(d)) return "";
-  if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+  if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" });
   const y = new Date(now); y.setDate(now.getDate() - 1);
   if (d.toDateString() === y.toDateString()) return "Hier";
-  if (d.getFullYear() === now.getFullYear()) return d.toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
-  return d.toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit", year: "2-digit" });
+  if (d.getFullYear() === now.getFullYear()) return d.toLocaleDateString(locale(), { day: "numeric", month: "short" });
+  return d.toLocaleDateString(locale(), { day: "2-digit", month: "2-digit", year: "2-digit" });
 }

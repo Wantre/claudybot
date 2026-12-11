@@ -18,20 +18,20 @@
 
 **ClaudyBot** is a small server plus an app (phone and desktop) that lets you pick up, from anywhere, the [Claude Code](https://docs.claude.com/en/docs/claude-code) conversations running on **your own PCs**. Projects and keys stay on your machines: the phone talks to your PCs over your private [Tailscale](https://tailscale.com) network, never over the open Internet.
 
-> Independent project, not affiliated with Anthropic. "Claude" and "Claude Code" are Anthropic trademarks. ClaudyBot drives the official `claude` tool already installed and signed in on your PC; it bypasses no limit. The app’s interface is in French. Screenshots show sample data.
+> Independent project, not affiliated with Anthropic. "Claude" and "Claude Code" are Anthropic trademarks. ClaudyBot drives the official `claude` tool already installed and signed in on your PC; it bypasses no limit. The app is available in English, French and Spanish. Screenshots show sample data.
 
-## New in 2.24
+## New in 2.25
 
-A Windows app to open, your artifacts in one place, and Claude’s cloud next to your PCs.
+Quote a passage to come back to it, let ClaudyBot update itself, and open your screens even when the PC does not answer.
 
-<table><tr><td width="260" valign="top"><img src="docs/media/tel-artefacts.webp" alt="Gallery of the artifacts published by Claude and ClaudyBot." width="240"></td><td valign="top">
+<table><tr><td width="260" valign="top"><img src="docs/media/tel-citation-en.webp" alt="A selected passage: copy, quote, remember, read aloud." width="240"></td><td valign="top">
 <ul>
-<li><b>Windows app</b>: A single file: it checks Python, Claude Code and Tailscale, installs without administrator rights, then is the app.</li>
-<li><b>Artifacts</b>: Pages Claude published from your PCs, ClaudyBot’s and your own files, in one gallery. Sandboxed away from the app.</li>
-<li><b>Claude cloud</b>: Start a task at Anthropic, write to it, open it on claude.ai.</li>
-<li><b>Conversation menu</b>: Fork, share, sections, mark unread, reply style, trash with undo.</li>
-<li><b>New project</b>: Create a folder or open an existing one, straight from the app.</li>
-<li><b>Tidier settings</b>: Tiles instead of a long list.</li>
+<li><b>Quote and reply</b>: Select any text: copy, quote, remember, read aloud. Swipe a message to the right to reply to it: Claude goes back to that moment.</li>
+<li><b>Updates on their own</b>: A notification when a release is out. If you turn it on, the PC installs it when idle and restarts ClaudyBot, with rollback.</li>
+<li><b>Faster, even offline</b>: Screens open with what the device already has, then refresh.</li>
+<li><b>Three languages</b>: English, French and Spanish, following the device or your choice.</li>
+<li><b>Read in peace</b>: Scroll up while Claude is writing: the page no longer jumps back down.</li>
+<li><b>Since 2.24</b>: Windows app, artifacts, Claude cloud, complete conversation menu.</li>
 </ul>
 </td></tr></table>
 
@@ -154,7 +154,7 @@ ClaudyBot runs commands on your machines, so it is built to stay closed.
 
 ## Known limits
 
-- The interface is in French only.
+- Phone notifications and the Android app’s own start-up screens are still in French.
 - The APK is not on the Play Store: it is a WebView shell, signed by the author.
 - Terminal, credential store, fingerprint and encrypted backups rely on Windows; the Linux and macOS script is minimal.
 - The installer was tried in an empty folder, without Tailscale or history, but not on a brand-new PC; iPhone has not been tried.

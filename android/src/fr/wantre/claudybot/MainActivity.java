@@ -75,7 +75,8 @@ import java.util.concurrent.*;
  * garde celle qui répond, et liste les serveurs trouvés (via /api/devices du serveur joint).
  */
 public class MainActivity extends Activity {
-    static final String VERSION = "1.11.0";
+    static final String VERSION = "1.12.0";
+    Shell shell;   // copie de l'application gardée sur le téléphone (ouverture immédiate, même hors ligne)
     static final int[] PORTS = {8792, 8791};
     FrameLayout root; WebView web; LinearLayout gate; SharedPreferences sp;
     final Handler ui = new Handler(Looper.getMainLooper());
@@ -474,6 +475,7 @@ public class MainActivity extends Activity {
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b); ttsInit();
         sp = getSharedPreferences("cb", MODE_PRIVATE);
+        shell = new Shell(this);
         root = new FrameLayout(this); root.setBackgroundColor(c(R.color.bg)); setContentView(root);
         boolean night = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
         if (!night) root.setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
@@ -600,7 +602,11 @@ public class MainActivity extends Activity {
     // ------------------------------------------------------------------ démarrage / recherche
     void start(boolean forceGate) {
         base = sp.getString("url", null);
-        if (!hasTailnetAddress() && !vpnActive()) { alog("warn", "Tailscale inactif (aucune interface 100.64/10 ni VPN)"); showOff(); return; }
+        if (!hasTailnetAddress() && !vpnActive()) {
+            alog("warn", "Tailscale inactif (aucune interface 100.64/10 ni VPN)");
+            if (!forceGate && shell.has(base)) { offline(base, "Tailscale est coupé : voici ce que le téléphone a gardé."); return; }
+            showOff(); return;
+        }
         if (base != null && !forceGate) { openUrl(base); scan(false); return; }
         scan(true);
     }
@@ -646,6 +652,7 @@ public class MainActivity extends Activity {
         found.clear(); found.addAll(list);
         if (list.isEmpty()) {
             alog("error", "aucun serveur ne répond");
+            if (interactive && shell.has(saved)) { offline(saved, "Le PC ne répond pas : voici ce que le téléphone a gardé."); return; }
             if (interactive || web == null || web.getVisibility() != View.VISIBLE)
                 renderGate("Aucun serveur ne répond. Vérifiez que Tailscale est connecté et que ClaudyBot Remote tourne sur le PC.", false);
             return;
@@ -742,6 +749,10 @@ public class MainActivity extends Activity {
     }
 
     // ------------------------------------------------------------------ WebView
+    void offline(String url, String why) {
+        openUrl(url);
+        android.widget.Toast.makeText(this, why, android.widget.Toast.LENGTH_LONG).show();
+    }
     void openUrl(String url) {
         base = url; gate.setVisibility(View.GONE);
         if (web == null) initWeb();
@@ -763,6 +774,7 @@ public class MainActivity extends Activity {
                 try { startActivity(new Intent(Intent.ACTION_VIEW, u)); } catch (Exception e) { /* aucune appli */ }
                 return true;
             }
+            @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) { return shell.intercept(base, r); }
             @Override public void onPageFinished(WebView v, String url) { checkUpdate(); }
             @Override public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) { if (r.isForMainFrame()) failed(String.valueOf(e.getDescription())); }
             @Override public void onReceivedHttpError(WebView v, WebResourceRequest r, WebResourceResponse e) {

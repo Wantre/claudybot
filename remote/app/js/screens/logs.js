@@ -1,11 +1,12 @@
 // Journaux : serveur (par PC) et application (ce téléphone). Filtre, erreurs et alertes en évidence, copier, partager.
+import { locale } from "../i18n.js";
 import { api, cfg, appLogs, clearAppLogs } from "../api.js";
 import { state } from "../state.js";
 import { $, $$, el, esc, skeleton, toast, haptic, pullToRefresh } from "../ui.js";
 import { icon } from "../icons.js";
 
 const RANK = { debug: 0, info: 1, warn: 2, error: 3 };
-const hms = (iso) => { const d = new Date(iso); return isNaN(d) ? "" : d.toLocaleTimeString("fr-FR", { hour12: false }) + " " + d.toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit" }); };
+const hms = (iso) => { const d = new Date(iso); return isNaN(d) ? "" : d.toLocaleTimeString(locale(), { hour12: false }) + " " + d.toLocaleDateString(locale(), { day: "2-digit", month: "2-digit" }); };
 export function copyText(t) {
   try { if (window.CBNative && CBNative.copy) { CBNative.copy(t); return true; } } catch { /* ignore */ }
   try { const a = document.createElement("textarea"); a.value = t; a.setAttribute("readonly", ""); a.className = "sr-only"; document.body.append(a); a.select(); const ok = document.execCommand("copy"); a.remove(); return ok; } catch { return false; }

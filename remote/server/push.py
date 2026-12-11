@@ -37,7 +37,7 @@ def unsubscribe(endpoint):
 
 # ---------------------------------------------------------------- notifications : flux, réglages, Windows
 KINDS = {"done": "Tours terminés", "perm": "Permissions demandées", "ask": "Questions et secrets des agents", "limit": "Limites et bascules de compte",
-         "agent": "Agents (création, messages)", "routine": "Routines", "test": "Test"}
+         "agent": "Agents (création, messages)", "routine": "Routines", "update": "Mises à jour de ClaudyBot", "test": "Test"}
 _flock = threading.Lock()
 
 def settings():

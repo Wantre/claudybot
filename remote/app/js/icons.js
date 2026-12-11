@@ -20,6 +20,7 @@ const P = {
   send: '<path d="M12 19V5M6 11l6-6 6 6"/>',
   stop: '<rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor"/>',
   back: '<path d="M15 5 8 12l7 7"/>',
+  reply: '<path d="M10 7 4.5 12.5 10 18"/><path d="M4.5 12.5H14a5.5 5.5 0 0 0 5.5-5.5V6"/>',
   chev: '<path d="m9 6 6 6-6 6"/>',
   down: '<path d="m6 9 6 6 6-6"/>',
   download: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',

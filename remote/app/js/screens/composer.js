@@ -9,6 +9,7 @@ import { canLocate, locate, WANTS_LOC } from "../geo.js";
 import { saveDraft, loadDraft, dropDraft } from "../drafts.js";
 import { createListener } from "../speech.js";
 import { addInputs, bindAddInputs, openAddMenu } from "../addmenu.js";
+import { quoteBlock } from "../quote.js";
 
 export const SLASH = [
   { cmd: "/nouveau", desc: "Nouvelle conversation", local: "new" },
@@ -30,6 +31,7 @@ export function createComposer({ readOnly = false, needProject = false, onSend, 
   // fixedAgent : conversation avec un agent précis (écran Agents) — l'agent ne se change pas au milieu du fil.
   const c = el(`<form class="composer" novalidate>
     <div class="palette" id="palette" role="listbox" aria-label="Commandes" hidden></div>
+    <div class="q-chips" id="q-chips" aria-label="Passages cités" hidden></div>
     <div class="attach-row" id="attach-row" hidden></div>
     <button type="button" class="paste-chip" id="paste-chip" hidden>${icon("plus")}Coller l'image copiée</button>
     <div class="ctx-row" role="toolbar" aria-label="Contexte du tour">
@@ -53,6 +55,17 @@ export function createComposer({ readOnly = false, needProject = false, onSend, 
     </div>
   </form>`);
   const ta = $("#msg", c), send = $("#send", c), stop = $("#stop", c), pal = $("#palette", c);
+  const quotes = [];   // passages cités, envoyés en tête du message
+  const paintQuotes = () => {
+    const box = c.querySelector("#q-chips"); box.hidden = !quotes.length; box.innerHTML = "";
+    quotes.forEach((q, i) => {
+      const chip = el(`<p class="q-chip">${icon("reply")}<span><b>${q.who === "me" ? "Mon message" : "Claude"}</b><i></i></span><button type="button" class="icon-btn" aria-label="Retirer la citation">${icon("x")}</button></p>`);
+      chip.querySelector("i").textContent = q.text.replace(/\s+/g, " ").slice(0, 140);
+      chip.querySelector("button").onclick = () => { quotes.splice(i, 1); paintQuotes(); };
+      box.append(chip);
+    });
+  };
+  const withQuotes = (text) => (!quotes.length || text.startsWith("/") ? text : quotes.map(quoteBlock).join("\n\n") + "\n\n" + text);
   const files = []; let project = null; let eph = !!ephemeral; let locOn = false;
   if (readOnly) { c.classList.add("ro"); ta.disabled = true; ta.placeholder = "Projet protégé : lecture seule"; $$("button", c).forEach((b) => (b.disabled = true)); }
   else if (fixedAgent) ta.placeholder = `Demandez à ${fixedAgent.name}…`;
@@ -350,11 +363,12 @@ export function createComposer({ readOnly = false, needProject = false, onSend, 
     }
     if (recOn) stopRec();
     haptic(10);
-    lastSent = { text: ta.value, files: going.map((f) => ({ ...f, id: undefined })) };
+    lastSent = { text: ta.value, files: going.map((f) => ({ ...f, id: undefined })), quotes: [...quotes] };
     const location = await here();
     let mentions = mentionsOf(text); ments.clear();
     const everyone = !!group && /(^|\s)@tous(?![\p{L}\p{N}_-])/iu.test(text); mentions = mentions.filter((x) => x !== "__all");
-    onSend({ everyone: everyone || undefined, mentions: mentions.length ? mentions : undefined, message: text, display: ta.value.trim(), files: going.map((f) => ({ name: f.name, kind: f.kind, url: f.url })), model: settings.model || "auto", effort: settings.effort || undefined, boost: settings.boost || undefined, ephemeral: (needProject && eph) || undefined, agent: fixedAgent ? fixedAgent.slug : settings.agent || undefined, cwd: project && project.cwd, attachments, location });
+    onSend({ everyone: everyone || undefined, mentions: mentions.length ? mentions : undefined, message: withQuotes(text), display: withQuotes(ta.value.trim()), files: going.map((f) => ({ name: f.name, kind: f.kind, url: f.url })), model: settings.model || "auto", effort: settings.effort || undefined, boost: settings.boost || undefined, ephemeral: (needProject && eph) || undefined, agent: fixedAgent ? fixedAgent.slug : settings.agent || undefined, cwd: project && project.cwd, attachments, location });
+    if (!text.startsWith("/")) { quotes.length = 0; paintQuotes(); }
     for (const f of going) { const i = files.indexOf(f); if (i >= 0) files.splice(i, 1); }
     const keepUrls = going.map((f) => f.url).filter(Boolean);   // vignettes affichées dans le fil : libérées plus tard
     setTimeout(() => keepUrls.forEach((u) => URL.revokeObjectURL(u)), 10 * 60 * 1000);
@@ -373,6 +387,13 @@ export function createComposer({ readOnly = false, needProject = false, onSend, 
     setRunning(on) { stop.hidden = !on; c.classList.toggle("running", on); valid(); },
     /** Renvoie un message mis en attente, tel qu'il avait été préparé. */
     resend: (b) => onSend(b),
+    /** Répondre à un passage : il s'affiche au-dessus du champ et part avec le prochain message. */
+    addQuote(q) {
+      if (readOnly) return;
+      if (quotes.some((x) => x.text === q.text)) return ta.focus();
+      if (quotes.length >= 3) quotes.shift();
+      quotes.push(q); paintQuotes(); ta.focus();
+    },
     /** Rend au champ un texte qui n'est pas parti, sans écraser ce qui y est. */
     addText(t) { if (!t) return; ta.value = [ta.value.trim(), t].filter(Boolean).join("\n\n"); grow(); valid(); keepNow(); },
     /** Bouton d'une réponse (bloc cbui « actions ») : envoie ce texte avec les réglages du compositeur. */
@@ -402,6 +423,7 @@ export function createComposer({ readOnly = false, needProject = false, onSend, 
     giveBack() {
       if (!lastSent || ta.value || files.length) return;
       ta.value = lastSent.text; for (const f of lastSent.files) files.push({ ...f, url: f.kind === "image" && f.file ? URL.createObjectURL(f.file) : undefined });
+      quotes.push(...(lastSent.quotes || [])); paintQuotes();
       lastSent = null; paintFiles(); grow(); valid(); keepNow();
     },
     setProject(p) { project = p; paintCtx(); },

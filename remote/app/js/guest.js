@@ -1,4 +1,5 @@
 // Invité en lecture seule (2.22) : un lien vers UNE conversation, à durée limitée, coupable à tout moment.
+import { locale } from "./i18n.js";
 import { api } from "./api.js";
 import { $, $$, el, esc, toast, haptic, sheet } from "./ui.js";
 import { icon } from "./icons.js";
@@ -8,7 +9,7 @@ const copy = async (text) => {
   catch { toast("Copie impossible : sélectionnez le lien."); }
 };
 
-const until = (s) => new Date(s * 1000).toLocaleString("fr-FR", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+const until = (s) => new Date(s * 1000).toLocaleString(locale(), { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
 
 export async function guestSheet(session) {
   const body = el(`<div class="form guest"><p class="note">La personne ne voit que les messages de cette conversation, sans les outils ni les fichiers. Elle doit être sur votre réseau Tailscale (ou ce PC partagé avec son compte).</p>

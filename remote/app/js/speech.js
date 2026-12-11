@@ -1,5 +1,6 @@
 // Écoute et parole (2.19) : un seul point d'entrée pour l'appel, la dictée et les réglages, que le moteur soit celui du
 // téléphone ou un modèle installé sur le PC (ElevenLabs, serveur vocal). Le choix et la langue restent sur ce téléphone.
+import { locale, current } from "./i18n.js";
 import { api } from "./api.js";
 
 const KEY = "cb.engines";
@@ -8,7 +9,7 @@ const read = () => { try { return JSON.parse(localStorage.getItem(KEY) || "{}") 
 
 export function engines() {
   const v = read();
-  return { stt: v.stt || "phone", tts: v.tts || "phone", lang: v.lang || "fr-FR", names: v.names || {} };
+  return { stt: v.stt || "phone", tts: v.tts || "phone", lang: v.lang || locale(), names: v.names || {} };
 }
 export function saveEngines(patch) {
   try { localStorage.setItem(KEY, JSON.stringify({ ...engines(), ...patch })); } catch { /* quota */ }
@@ -21,7 +22,7 @@ export const LANGS = ["fr-FR", "fr-CA", "fr-BE", "fr-CH", "en-US", "en-GB", "es-
 let names = null;
 export function langName(lang) {
   try {
-    names = names || new Intl.DisplayNames(["fr"], { type: "language", languageDisplay: "standard" });
+    names = names || new Intl.DisplayNames([current()], { type: "language", languageDisplay: "standard" });
     const n = names.of(lang); return n ? n[0].toUpperCase() + n.slice(1) : lang;
   } catch { return lang; }
 }

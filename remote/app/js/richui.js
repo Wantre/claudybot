@@ -1,6 +1,7 @@
 // Affichage riche des réponses : blocs ```cbui (JSON) -> vraie carte (vectorielle, tracé routier réel), trajets, produits,
 // lieux, liens, tableau, boutons. Tout le texte est échappé, les liens doivent être http(s), les images passent par /api/img
 // (relais du PC, CSP intacte), la carte par /api/vt (OpenFreeMap relayé et mis en cache par le PC), le tracé par /api/geo/route.
+import { locale } from "./i18n.js";
 import { esc, haptic } from "./ui.js";
 import { icon } from "./icons.js";
 
@@ -10,7 +11,7 @@ const num = (x) => (typeof x === "number" && isFinite(x) ? x : typeof x === "str
 const ext = (u, label, cls = "cbx-pill") => (okUrl(u) ? `<a class="${cls}" href="${esc(u)}" target="_blank" rel="noopener noreferrer">${label}</a>` : "");
 const J = (u) => fetch(u, { credentials: "same-origin" }).then((r) => r.json());
 const fmtMin = (m) => (m == null ? "" : m < 60 ? `${Math.round(m)} min` : `${Math.floor(m / 60)} h ${String(Math.round(m % 60)).padStart(2, "0")}`);
-const fr = (x, d = 1) => x.toLocaleString("fr-FR", { maximumFractionDigits: d });
+const fr = (x, d = 1) => x.toLocaleString(locale(), { maximumFractionDigits: d });
 
 // ------------------------------------------------------------------ modes de transport : icônes au trait
 const SV = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
@@ -253,7 +254,7 @@ function rProducts(box, s) {
     const inner = `<span class="cbx-prod-img">${img(p.image, "", p.title) || `<span class="cbx-noimg">${MI.bag}</span>`}${p.badge ? `<span class="cbx-badge">${esc(p.badge)}</span>` : ""}</span>
       <span class="cbx-prod-t">${esc(p.title || p.name || "")}</span>
       ${p.price ? `<span class="cbx-prod-p"><b>${esc(p.price)}</b>${p.old_price ? `<s>${esc(p.old_price)}</s>` : ""}</span>` : ""}
-      ${num(p.rating) != null ? `<span class="cbx-prod-r"><span class="cbx-star" aria-hidden="true">★</span>${fr(Math.max(0, Math.min(5, num(p.rating))))}${num(p.reviews) != null ? ` <span>(${num(p.reviews).toLocaleString("fr-FR")})</span>` : ""}</span>` : ""}
+      ${num(p.rating) != null ? `<span class="cbx-prod-r"><span class="cbx-star" aria-hidden="true">★</span>${fr(Math.max(0, Math.min(5, num(p.rating))))}${num(p.reviews) != null ? ` <span>(${num(p.reviews).toLocaleString(locale())})</span>` : ""}</span>` : ""}
       ${p.merchant ? `<span class="cbx-prod-s">${esc(p.merchant)}</span>` : ""}`;
     return okUrl(p.url) ? `<a class="cbx-prod" role="listitem" href="${esc(p.url)}" target="_blank" rel="noopener noreferrer">${inner}</a>` : `<div class="cbx-prod" role="listitem">${inner}</div>`;
   };

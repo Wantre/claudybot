@@ -70,7 +70,7 @@ export async function render(root, { params, setBar }) {
       <div class="mem-view"></div></div>`);
     sheet({ title: "Mémoire de " + a.name, sub: `${mem.length} fichier${mem.length > 1 ? "s" : ""}`, body });
     $$("[data-m]", body).forEach((b) => (b.onclick = async () => {
-      try { const r = await cb.agentMemory(a.slug, b.dataset.m); $(".mem-view", body).innerHTML = `<h3 class="mini-title">${esc(r.name)}</h3><div class="md">${md(r.text)}</div>`; $(".mem-view", body).scrollIntoView({ behavior: "smooth" }); }
+      try { const r = await cb.agentMemory(a.slug, b.dataset.m); $(".mem-view", body).innerHTML = `<h3 class="mini-title" data-nt>${esc(r.name)}</h3><div class="md">${md(r.text)}</div>`; $(".mem-view", body).scrollIntoView({ behavior: "smooth" }); }
       catch (e) { toast(e.message, { kind: "err" }); }
     }));
   }

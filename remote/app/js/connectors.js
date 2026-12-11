@@ -1,5 +1,6 @@
 // Connecteurs Claude (2.17.0) : le compte (claude.ai + Claude Code), le catalogue officiel et les icônes des applications,
 // réutilisées dans le chat (lignes d'outils, autorisations).
+import { locale } from "./i18n.js";
 import { cb } from "./claudy/api.js";
 import { $, $$, el, esc, sheet, toast, haptic, skeleton } from "./ui.js";
 import { icon } from "./icons.js";
@@ -130,7 +131,7 @@ export async function connectorsView(root, { local, connectPc }) {
       grid.insertAdjacentHTML("beforeend", d.items.map(card).join(""));
       if (reset && !d.items.length) grid.innerHTML = `<li class="note">${d.catalog ? "Aucune application ne correspond." : "Catalogue indisponible : " + esc(d.error || "pas de réseau")}</li>`;
       offset += d.items.length; more.hidden = offset >= d.total;
-      $("#cx-count", root).textContent = d.total === d.catalog ? `${d.catalog.toLocaleString("fr-FR")} applications` : `${d.total.toLocaleString("fr-FR")} sur ${d.catalog.toLocaleString("fr-FR")}`;
+      $("#cx-count", root).textContent = d.total === d.catalog ? `${d.catalog.toLocaleString(locale())} applications` : `${d.total.toLocaleString(locale())} sur ${d.catalog.toLocaleString(locale())}`;
       if (!cats.childElementCount) cats.innerHTML = [{ id: "", name: "Tout" }, ...d.categories.slice(0, 14)].map((c) => `<button type="button" class="chip" data-cat="${esc(c.id)}" aria-pressed="${c.id === cat}">${esc(c.name)}</button>`).join("");
       $$("[data-cat]", cats).forEach((b) => (b.onclick = () => { cat = b.dataset.cat; $$("[data-cat]", cats).forEach((x) => x.setAttribute("aria-pressed", String(x === b))); search(true); }));
       $$(".cx-card:not([data-b])", grid).forEach((b) => { b.dataset.b = "1"; b.onclick = () => catalogSheet(b.dataset.slug); });

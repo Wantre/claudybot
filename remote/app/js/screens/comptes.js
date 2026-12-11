@@ -1,4 +1,5 @@
 // Comptes Claude : plusieurs comptes, connexion sans clé API (lien + code), bascule automatique, réservation Opus.
+import { locale } from "../i18n.js";
 import { $, $$, el, esc, toast, haptic, sheet, confirmSheet, when } from "../ui.js";
 import { icon } from "../icons.js";
 import { cb, fmtTok, KIND_LABEL, STATE_LABEL } from "../claudy/api.js";
@@ -8,14 +9,14 @@ import { paintBars } from "./limites.js";
 const sw = (on) => `<span class="switch ${on ? "on" : ""}" aria-hidden="true"><i></i></span>`;
 const dot = (s) => `<span class="cb-dot s-${esc(s || "ok")}" aria-hidden="true"></span>`;
 
-const hm = (iso) => new Date(iso).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+const hm = (iso) => new Date(iso).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" });
 const lvl = (p) => (p >= 90 ? "hi" : p >= 70 ? "mid" : "lo");
 /** Usage exact du compte (CLI, comme /usage) : une ligne par fenêtre. */
 function exactRows(x) {
   if (!x) return `<p class="cb-acc-meta cb-ex-wait">Lecture de l'usage exact…</p>`;
   if (!x.windows || !Object.keys(x.windows).length) return x.error ? `<p class="cb-acc-meta">${esc(x.error)}</p>` : "";
   return `<div class="cb-ex">${Object.values(x.windows).map((w) => `<div class="cb-ex-row"><span>${esc(w.label)}</span><b>${String(w.pct).replace(".", ",")} %</b>
-    <div class="meterbar ${lvl(w.pct)}"><i data-w="${Math.max(2, Math.min(100, w.pct))}"></i></div><small>${w.resets_at ? "réinit. " + (new Date(w.resets_at) - Date.now() < 864e5 ? hm(w.resets_at) : new Date(w.resets_at).toLocaleDateString("fr-FR", { weekday: "short", day: "numeric" })) : ""}</small></div>`).join("")}</div>`;
+    <div class="meterbar ${lvl(w.pct)}"><i data-w="${Math.max(2, Math.min(100, w.pct))}"></i></div><small>${w.resets_at ? "réinit. " + (new Date(w.resets_at) - Date.now() < 864e5 ? hm(w.resets_at) : new Date(w.resets_at).toLocaleDateString(locale(), { weekday: "short", day: "numeric" })) : ""}</small></div>`).join("")}</div>`;
 }
 function accCard(a, u, i, n, settings, ex) {
   const h = a.health || {}; const lim = h.state === "limite";

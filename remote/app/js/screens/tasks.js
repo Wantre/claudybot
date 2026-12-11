@@ -1,5 +1,6 @@
 // Tâches et routines (2.14.0) : vrais boutons « Nouvelle tâche » / « Nouvelle routine », éditeurs complets,
 // statuts bloquée / à relire, échéances, routines créées par les agents visibles et réversibles.
+import { locale } from "../i18n.js";
 import { api } from "../api.js";
 import { mailFields } from "../mailbox.js";
 import { $, $$, el, esc, when, skeleton, toast, haptic, pullToRefresh, sheet, confirmSheet, emptyState } from "../ui.js";
@@ -16,7 +17,7 @@ const noteTxt = (t) => String(t).replace(/^\[(todo|doing|blocked|review|done)\]\
 const DAYS = [["1", "lundi"], ["2", "mardi"], ["3", "mercredi"], ["4", "jeudi"], ["5", "vendredi"], ["6", "samedi"], ["0", "dimanche"]];
 // PC où la routine tourne : nom d'hôte Windows (core/routines.runs_here), ou « any ».
 let PCS = [["any", "N'importe lequel (celui qui est allumé)"]];   // complété par les PC déclarés dans la configuration
-const fmtNext = (iso) => new Date(iso).toLocaleString("fr-FR", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+const fmtNext = (iso) => new Date(iso).toLocaleString(locale(), { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 const ACT = { "routine-save": "Modifiée", "routine-create": "Créée", "routine-delete": "Supprimée", "routine-restore": "Restaurée", "routine-revert": "Version précédente rétablie", "routine-enable": "Activée", "routine-disable": "Coupée" };
 
 // Horaire cron <-> réglages simples de l'éditeur

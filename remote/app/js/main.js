@@ -1,4 +1,5 @@
 // ClaudyBot Remote : démarrage, routeur, coque (barre du haut, onglets, bannières), verrouillage.
+import { init as initLang } from "./i18n.js";
 import { api, cfg, saveCfg } from "./api.js";
 import { state, set, on } from "./state.js";
 import { $, $$, el, settings, setSetting, applyPrefs, haptic, toast, closeAllSheets, esc } from "./ui.js";
@@ -181,6 +182,7 @@ function refused(reason) {
 
 async function boot() {
   // 2.13 : plus d'écran de lancement. La coque s'affiche tout de suite, le Tableau arrive avec une seule entrée orchestrée.
+  await initLang();
   shell(); app.classList.add("launch");
   const r = await api.init();
   set({ mode: api.mode, me: api.me });
@@ -192,20 +194,55 @@ async function boot() {
   addEventListener("cb-profile", () => { shell(); route(); });   // profil changé : barre reconstruite, onglet actif recalculé
   if (!settings.onboarded && !new URLSearchParams(location.search).has("skipintro")) await showOnboarding();
   if (api.mode === "live" && !state.me.authed) await showLock({ initial: true });
-  await loadCommon();   // depuis le cache local : instantané
+  const common = loadCommon();   // depuis le cache local : instantané
+  if (!r.early) await common;
   // L'assistant de démarrage n'interrompt plus l'ouverture : le Tableau le propose tant qu'il n'est pas terminé.
   // 2.14 : si l'écran a déjà été ouvert (lien) et qu'une feuille ou une saisie est en cours, on ne la ferme pas en redessinant.
   const busy = document.querySelector(".sheet-wrap") || (document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName));
   if (!(routed && busy)) await route();
   setTimeout(() => app.classList.remove("launch"), 1600);
+  if (r.early) confirmMe(); else watch();
+  setInterval(newVersion, 60000);
+  newVersion();
+}
+
+/** Ouvert sur ce qui était gardé : le PC confirme (PIN redemandé s'il le faut), ou l'on reste hors ligne en réessayant. */
+async function confirmMe() {
+  const r = await api.verify();
+  if (r.refused !== undefined) return refused(r.refused);
+  if (r.offline) { set({ online: false }); setTimeout(confirmMe, 8000); return; }
+  const back = !state.online;
+  set({ online: true, me: r.me });
+  if (!r.me.authed) { await showLock({ initial: true }); }
+  await loadCommon();
   watch();
+  if (back) route();
+}
+
+let served = null;
+/** Le PC s'est mis à jour : l'application se recharge toute seule, jamais pendant une saisie ou un tour. */
+async function newVersion() {
+  if (api.mode !== "live" || document.visibilityState !== "visible") return;
+  let v;
+  try { v = (await (await fetch("/api/hello", { cache: "no-store" })).json()).v; } catch { return; }
+  if (!served) { served = v; return; }
+  if (!v || v === served) return;
+  const at = document.activeElement;
+  if (document.querySelector(".sheet-wrap, .composer.running, .composer.typed, .held-msg") || (at && /^(INPUT|TEXTAREA|SELECT)$/.test(at.tagName))) return;
+  served = v;
+  toast(`ClaudyBot ${v} : l'application se recharge.`);
+  const reg = navigator.serviceWorker && navigator.serviceWorker.controller ? await navigator.serviceWorker.getRegistration().catch(() => null) : null;
+  if (reg) reg.update().catch(() => location.reload()); else setTimeout(() => location.reload(), 1200);
 }
 
 async function loadCommon() {
-  try {
-    const [pcs, pcStatus, ag, inbox] = await Promise.all([api.pcs(), api.pcStatus(), api.agents(), api.inbox()]);
-    set({ pcs, pcStatus, agents: ag.agents, models: ag.models, catalog: ag.catalog || state.catalog, inboxUnread: inbox.filter((n) => n.unread && !settings.readInbox.includes(n.id)).length });
-  } catch { /* écran par écran */ }
+  const [pcs, pcStatus, ag, inbox] = await Promise.allSettled([api.pcs(), api.pcStatus(), api.agents(), api.inbox()]).then((l) => l.map((x) => (x.status === "fulfilled" ? x.value : null)));
+  const patch = {};
+  if (pcs) patch.pcs = pcs;
+  if (pcStatus) patch.pcStatus = pcStatus;
+  if (ag) Object.assign(patch, { agents: ag.agents, models: ag.models, catalog: ag.catalog || state.catalog });
+  if (inbox) patch.inboxUnread = inbox.filter((n) => n.unread && !settings.readInbox.includes(n.id)).length;
+  set(patch);
 }
 
 

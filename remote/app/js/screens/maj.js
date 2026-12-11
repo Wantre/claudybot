@@ -9,7 +9,7 @@ const newer = (a, b) => { const x = String(a || "").split(".").map(Number), y = 
 export async function render(root, { setBar }) {
   setBar({ title: "Mises à jour", eyebrow: "ClaudyBot", back: true, tabbar: false });
   root.innerHTML = `<div class="scroll maj"><header class="page-head"><h1 class="display">Mises à jour</h1>
-    <p class="sub">Les versions viennent de GitHub. Elles sont signées : une version non signée par vous est refusée. Rien ne s'installe sans votre geste.</p></header>
+    <p class="sub">Les versions viennent de GitHub et sont signées. Avec l'installation automatique, le PC se met à jour et redémarre ClaudyBot tout seul, quand il est libre.</p></header>
     <div id="mj"></div><div id="apk"></div></div>`;
   const pcs = await api.pcs().catch(() => []);
   for (const p of pcs.length ? pcs : [{ name: "Ce PC", self: true, online: true }]) {
@@ -29,11 +29,19 @@ export async function render(root, { setBar }) {
     slot.innerHTML = `<section class="card mj-pc"><header><b>${esc(p.name)}</b><span class="tag ${s.available ? "warn" : "ok"}">${s.available ? "Version " + esc(s.available) + " prête" : "Version " + esc(s.current)}</span></header>
       <p class="note">${s.error ? esc(s.error) : s.checked ? "Vérifié " + esc(when(s.checked * 1000)) + "." : "Pas encore vérifié."} Installée : ${esc(s.current)}.</p>${last}
       ${s.available && s.notes ? `<details><summary>Ce qui change</summary><p class="mj-notes">${esc(s.notes)}</p></details>` : ""}
+      ${s.waiting ? `<p class="note">Installation en attente : ${esc(s.waiting)}.</p>` : ""}
+      ${s.can_apply && s.auto_install !== undefined ? `<label class="mj-auto"><input type="checkbox" data-auto ${s.auto_install ? "checked" : ""}><span><b>Mettre à jour automatiquement</b><small>Dès qu'une version sort et que rien ne tourne. Retour arrière automatique si elle ne démarre pas.</small></span></label>` : ""}
       <div class="seg small" role="radiogroup" aria-label="Canal de ${esc(p.name)}">${[["stable", "Stable"], ["beta", "Bêta"]].map(([v, n]) => `<button type="button" role="radio" aria-checked="${s.channel === v}" class="${s.channel === v ? "on" : ""}" data-ch="${v}">${n}</button>`).join("")}</div>
       <div class="art-acts">${s.available && s.can_apply ? `<button type="button" class="btn small primary" data-go>${icon("download")}Installer ${esc(s.available)}</button>` : ""}
         <button type="button" class="btn small ghost" data-check>${icon("refresh")}Vérifier</button>
         ${s.rollback && s.can_apply ? `<button type="button" class="btn small ghost" data-back>${icon("back")}Revenir à ${esc(s.rollback.version)}</button>` : ""}</div></section>`;
     $("[data-check]", slot).onclick = async (e) => { e.currentTarget.disabled = true; haptic(6); try { await api.sys.updateAct("check", {}, pc); } catch (err) { toast(err.message, { kind: "err" }); } card(slot, p); };
+    const auto = $("[data-auto]", slot);
+    if (auto) auto.onchange = async () => {
+      haptic(6);
+      try { await api.sys.updateAct("settings", { auto_install: auto.checked }, pc); toast(auto.checked ? `${p.name} se mettra à jour tout seul.` : `${p.name} attendra votre geste.`); }
+      catch (err) { auto.checked = !auto.checked; toast(err.message, { kind: "err" }); }
+    };
     $$("[data-ch]", slot).forEach((b) => (b.onclick = async () => { haptic(4); try { await api.sys.updateAct("settings", { channel: b.dataset.ch }, pc); await api.sys.updateAct("check", {}, pc); } catch (err) { toast(err.message, { kind: "err" }); } card(slot, p); }));
     const run = async (act, body, target, text) => {
       if (!(await confirmSheet({ title: text, text: `ClaudyBot redémarre sur ${p.name} (moins d'une minute). Si la version ne démarre pas, l'actuelle est remise toute seule.`, ok: "Continuer" }))) return;

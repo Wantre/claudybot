@@ -1,4 +1,5 @@
 // Contrôle du bureau (2.23) : prêter à Claude une fenêtre du PC, la suivre en direct, l'arrêter.
+import { locale } from "../i18n.js";
 import { cb } from "../claudy/api.js";
 import { desktopShotURL } from "../api.js";
 import { $, $$, esc, toast, haptic, skeleton, confirmSheet } from "../ui.js";
@@ -113,7 +114,7 @@ export async function render(root, { setBar }) {
       pause.innerHTML = `<div class="card bd-paused" role="alert"><p>En pause : ${esc(st.paused)}</p><button type="button" class="btn small primary">Reprendre</button></div>`;
       $("button", pause).onclick = () => cb.desktopAct("resume", {}).then((s) => { st = s; paint(); }).catch((e) => toast(e.message, { kind: "err" }));
     }
-    $("#bd-log", box).innerHTML = [...st.log].reverse().map((l) => `<li><time>${new Date(l.ts * 1000).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}</time><span>${esc(l.text)}</span></li>`).join("");
+    $("#bd-log", box).innerHTML = [...st.log].reverse().map((l) => `<li><time>${new Date(l.ts * 1000).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" })}</time><span>${esc(l.text)}</span></li>`).join("");
   }
 
   try { await refresh(true); } catch (e) { box.innerHTML = `<p class="note" role="alert">${esc(e.status === 404 ? "ClaudyBot n'est pas à jour sur ce PC." : e.message)}</p>`; }

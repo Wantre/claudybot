@@ -1,3 +1,4 @@
+import { LANGS, chosen, setLang, locale } from "../i18n.js";
 import { api, cfg, saveCfg } from "../api.js";
 import { ghSheet, ghLine, pcappSheet, pcLine } from "../pctools.js";
 import { state, set } from "../state.js";
@@ -11,7 +12,7 @@ import { showLock } from "./lock.js";
 import { bioState, bioId, bioEnable, bioDisable } from "../bio.js";
 import { showOnboarding } from "./onboarding.js";
 
-export const VERSION = "2.22.0";   // version de l'interface (= cache du service worker)
+export const VERSION = "2.25.0";   // version de l'interface (= cache du service worker)
 const b64u = (s) => { const p = "=".repeat((4 - (s.length % 4)) % 4); const r = atob((s + p).replace(/-/g, "+").replace(/_/g, "/")); return Uint8Array.from([...r].map((c) => c.charCodeAt(0))); };
 
 async function pushSub() { try { const reg = await navigator.serviceWorker?.getRegistration(); return await reg?.pushManager?.getSubscription(); } catch { return null; } }
@@ -65,7 +66,7 @@ export async function render(root, { setBar }) {
       ${row("check", "Toujours autorisé", n ? `${n} règle${n > 1 ? "s" : ""} · touchez pour voir ou retirer` : "Aucune règle : touchez « Toujours » sur une demande", icon("chev"), "data-a=permrules")}</div>`;
   };
   const rulesSheet = () => {
-    const body = el(`<div class="form perm-rules">${perm.rules.length ? `<ul class="set-list">${perm.rules.map((r) => `<li class="set-row static"><span class="set-ic">${icon("check")}</span><span class="set-main"><b>${esc(r.label)}</b><small>${r.ts ? "depuis le " + new Date(r.ts).toLocaleDateString("fr-FR", { day: "numeric", month: "short" }) : ""}</small></span><button type="button" class="btn small ghost" data-rm="${esc(r.id)}">Retirer</button></li>`).join("")}</ul>
+    const body = el(`<div class="form perm-rules">${perm.rules.length ? `<ul class="set-list">${perm.rules.map((r) => `<li class="set-row static"><span class="set-ic">${icon("check")}</span><span class="set-main"><b>${esc(r.label)}</b><small>${r.ts ? "depuis le " + new Date(r.ts).toLocaleDateString(locale(), { day: "numeric", month: "short" }) : ""}</small></span><button type="button" class="btn small ghost" data-rm="${esc(r.id)}">Retirer</button></li>`).join("")}</ul>
       <button type="button" class="btn ghost block" data-clear>${icon("trash")}Tout retirer</button>` : `<p class="note">Aucune règle. Sur une demande d'autorisation, « Toujours » crée une règle précise : une commande (git status), un site (amazon.fr), les fichiers d'un projet ou un outil.</p>`}
       <p class="note">${esc(perm.note || "")}</p></div>`);
     const sh = sheet({ title: "Toujours autorisé", sub: "Règles créées par « Toujours »", body });
@@ -137,6 +138,8 @@ export async function render(root, { setBar }) {
 
     <h2 class="group">Apparence</h2><div class="set-card">
       ${row("layers", "Profil", esc(profile().name) + " · " + esc(profile().tab[3]) + " au centre de la barre", icon("chev"), "data-a=profile")}
+      <div class="set-row static"><span class="set-ic">${icon("globe")}</span><span class="set-main"><b id="lb-lang">Langue</b>
+        <select id="set-lang" class="set-select" aria-labelledby="lb-lang"><option value="">Comme l'appareil</option>${Object.entries(LANGS).map(([v, n]) => `<option value="${v}" ${chosen() === v ? "selected" : ""} translate="no">${n}</option>`).join("")}</select></span></div>
       ${segRow("sun", "Thème", "theme", [["system", "Système"], ["light", "Clair"], ["dark", "Sombre"]])}
       ${segRow("spark", "Animations", "motion", [["system", "Système"], ["reduce", "Réduites"], ["full", "Complètes"]])}
       ${segRow("layers", "Taille du texte", "textSize", [[0.92, "A−"], [1, "A"], [1.1, "A+"], [1.2, "A++"]])}
@@ -148,6 +151,7 @@ export async function render(root, { setBar }) {
       ${row("trash", "Réinitialiser l'app", "Réglages, épingles et appairage de ce téléphone", icon("chev"), "data-a=reset")}</div>
 
     <p class="colophon">${mascotSVG({ size: 22 })}<span>App ${VERSION} · serveur <span id="set-srv-v">…</span>${window.CBNative && CBNative.version ? " · APK " + esc(CBNative.version()) : ""}</span></p></div>`;
+    $("#set-lang", root).onchange = (e) => setLang(e.target.value);
     fetch("/api/hello", { headers: { "X-CBR": "1" }, cache: "no-store" }).then((r) => r.json()).then((d) => { const x = $("#set-srv-v", root); if (x) { x.textContent = d.v || "?"; if (d.v && d.v !== VERSION) x.textContent += " (rechargez l'app)"; } }).catch(() => {});
     bind();
   };

@@ -33,6 +33,20 @@ export function put(key, data, etag) {
   if (mem.size > MAX) prune();
   return v;
 }
+/** « Ce qu'on a déjà, si le PC tarde » : la réponse du réseau quand elle arrive vite ; sinon (lent, hors ligne) la copie gardée.
+    Une réponse tardive et différente redessine l'écran (cb:fresh), au plus une fois toutes les 20 s par lecture. */
+const told = new Map();
+export async function kept(key, net, wait = 600) {
+  const hit = await get(key).catch(() => null);
+  let late = false;
+  const p = net().then((d) => {
+    const same = hit && JSON.stringify(hit.data) === JSON.stringify(d); put(key, d);
+    if (late && !same && Date.now() - (told.get(key) || 0) > 20000) { told.set(key, Date.now()); dispatchEvent(new CustomEvent("cb:fresh", { detail: { key } })); }
+    return d;
+  });
+  if (!hit) return p;
+  return Promise.race([p.catch((e) => { if (e.status) throw e; return hit.data; }), new Promise((ok) => setTimeout(() => { late = true; ok(hit.data); }, wait))]);
+}
 export function touch(key) { const v = mem.get(key); if (v) { v.t = Date.now(); tx("readwrite", (s) => s.put(v, key)); } }
 function prune() {
   const old = [...mem.entries()].sort((a, b) => a[1].t - b[1].t).slice(0, mem.size - MAX + 50);
