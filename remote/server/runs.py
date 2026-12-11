@@ -14,6 +14,9 @@ class Run:
         self.id, self.meta = rid, meta
         self.events, self.cv = [], threading.Condition()
         self.proc, self.done, self.session_id = None, False, meta.get("session_id")
+        # 2.30 : entrée continue (stream-json) : un message peut entrer dans le tour sans l'arrêter
+        self.live, self.accepting, self.live_lock = False, False, threading.Lock()
+        self.first_text, self.first_pending, self.queued, self.held = "", False, [], None
         self.token = secrets.token_urlsafe(24)
         self.started = time.time()
         self.message = (meta.get("message") or "")[:4000]
@@ -52,8 +55,17 @@ def emit_up(run, ev):
 
 MODES = ("default", "acceptEdits", "plan")
 
-def build_cmd(run, port, message, session_id=None, model=None, effort=None, agent=None, fork=False, add_dirs=(), mode=None, extra=()):
-    cmd = [*core_runner.claude_argv(), "-p", message, "--output-format", "stream-json", "--verbose", "--include-partial-messages",
+def live_enabled():
+    """2.30 : les tours de l'application parlent à Claude par l'entrée standard (stream-json), pour qu'un message puisse y entrer
+    pendant le travail. Réglage `remote.live_input` (vrai par défaut) : faux = ancien mode, le message en argument."""
+    try:
+        return (common.config().get("remote") or {}).get("live_input", True) is not False
+    except Exception:
+        return True
+
+def build_cmd(run, port, message, session_id=None, model=None, effort=None, agent=None, fork=False, add_dirs=(), mode=None, extra=(), live=False):
+    cmd = [*core_runner.claude_argv(), "-p", *([] if live else [message]), *(["--input-format", "stream-json", "--replay-user-messages"] if live else []),
+           "--output-format", "stream-json", "--verbose", "--include-partial-messages",
            "--mcp-config", _mcp_config(run, port), "--permission-prompt-tool", "mcp__cbremote__approve"]
     if session_id:
         cmd += ["--resume", session_id]
@@ -154,6 +166,98 @@ def _norm(run, d):
                  "session_id": run.session_id, "limit": lim, "turns": d.get("num_turns"), "usage": d.get("usage")}]
     return []
 
+# ---- 2.30 : entrée continue. Le tour tourne avec `--input-format stream-json` : un message envoyé pendant le travail est écrit sur
+# l'entrée de Claude, qui le lit à la prochaine pause (après un outil) et poursuit. Rien n'est arrêté : consoles, tâches et
+# outils en cours continuent.
+HOLD_SECS = 10   # un message écrit sans que Claude confirme l'avoir lu : on n'attend pas plus longtemps pour finir le tour
+
+def _write_user(run, text):
+    """Un message utilisateur sur l'entrée de Claude (appelé avec run.live_lock)."""
+    line = json.dumps({"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": text}]}}, ensure_ascii=False)
+    run.proc.stdin.write(line + "\n")
+    run.proc.stdin.flush()
+
+def _close_stdin(run):
+    """Ferme l'entrée : Claude termine et quitte (sinon il attend un autre message)."""
+    with run.live_lock:
+        run.accepting = False
+        p = run.proc.stdin if run.proc else None
+    if p:
+        try:
+            p.close()
+        except (OSError, ValueError):
+            pass
+
+def _replayed(run, d):
+    """Claude a lu un message de l'entrée (écho `isReplay`) : le premier, ou un message envoyé en cours de route."""
+    c = (d.get("message") or {}).get("content")
+    txt = c if isinstance(c, str) else "".join(b.get("text", "") for b in c or [] if isinstance(b, dict) and b.get("type") == "text")
+    with run.live_lock:
+        if run.first_pending and txt == run.first_text:
+            run.first_pending = False
+        elif txt in run.queued:
+            run.queued.remove(txt)
+        elif run.first_pending:
+            run.first_pending = False
+        elif run.queued:
+            run.queued.pop(0)
+
+HANDOFF = None   # branché par agentlink : passage de la conversation sur un autre PC, décidé par Claude (pc_switch)
+
+def _handoff(run):
+    """Fin d'un tour où Claude a demandé pc_switch : la conversation est complète, le passage a lieu juste avant `done`."""
+    h = run.meta.get("handoff")
+    if not h:
+        return
+    if not HANDOFF or run.meta.get("cancelled"):
+        run.meta.pop("handoff", None)
+        run.emit({"t": "error", "text": f"Passage sur {h['pc']} annulé : le tour a été arrêté."})
+        return
+    try:
+        HANDOFF(run)
+    except Exception as e:
+        logs.exc("changement d'appareil", e)
+
+def _live_done(run, ev):
+    """Fin d'un tour. Si un message envoyé en cours de route n'a pas encore été lu, Claude va en faire un autre tour tout de suite :
+    on garde cette fin et on attend la suivante (au plus HOLD_SECS). Sinon on ferme l'entrée et la fin part."""
+    with run.live_lock:
+        if run.queued:
+            run.held = ev
+            threading.Timer(HOLD_SECS, _release_held, (run, ev)).start()
+            return None
+        run.held = None
+    _close_stdin(run)
+    return ev
+
+def _release_held(run, ev):
+    with run.live_lock:
+        if run.held is not ev or run.done:
+            return
+        run.held, run.queued = None, []
+    logs.log("warn", "message envoyé en cours de route : Claude ne l'a pas relu à temps, le tour se termine", run=run.id)
+    run.emit(ev)
+    _close_stdin(run)
+
+def can_inject(run):
+    return bool(run and run.live and run.accepting and not run.done and run.proc is not None and run.proc.poll() is None)
+
+def inject(run, text):
+    """Fait entrer `text` dans le tour en cours, sans l'arrêter. Faux si ce tour ne peut plus (ou ne sait pas) recevoir de message."""
+    text = (text or "").strip()
+    if not text:
+        return False
+    with run.live_lock:
+        if not can_inject(run):
+            return False
+        try:
+            _write_user(run, text)
+        except (OSError, ValueError):
+            return False
+        run.queued.append(text)
+    run.emit({"t": "injected", "text": text[:4000]})
+    return True
+
 # aussi les outils qui agissent sans demander : planifications, envois, sous-agents, worktrees
 WRITE_TOOLS = ("Edit,Write,MultiEdit,NotebookEdit,Bash,PowerShell,Task,Agent,SendMessage,CronCreate,CronDelete,"
                "RemoteTrigger,ScheduleWakeup,EnterWorktree,ExitWorktree,PushNotification,DesignSync,Monitor,Workflow")
@@ -171,8 +275,9 @@ def policy_of(agent):
 
 
 def start(port, message, cwd, session_id=None, model="auto", effort=None, agent=None, on_done=None, login=None,
-          fork=False, add_dirs=(), mode=None, account=None, boost=None, boost_args=(), agent_args=(), side=False, readonly=None):
-    """account: optional ClaudyBot hooks object (accounts.runtime.TurnAccount) giving env / extra args / failover."""
+          fork=False, add_dirs=(), mode=None, account=None, boost=None, boost_args=(), agent_args=(), side=False, readonly=None, live=False):
+    """account: optional ClaudyBot hooks object (accounts.runtime.TurnAccount) giving env / extra args / failover.
+    live (2.30) : le message part par l'entrée standard et reste ouvert aux messages envoyés pendant le travail (`inject`)."""
     rclass, auto = None, model in (None, "", "auto")
     if auto:
         r = router.route(message, session_id)
@@ -190,6 +295,7 @@ def start(port, message, cwd, session_id=None, model="auto", effort=None, agent=
         agent_args, mode = list(agent_args or ()) + ["--disallowedTools", WRITE_TOOLS], "default"
     elif policy == "ask":
         mode = "default" if mode == "acceptEdits" else mode
+    live = bool(live) and live_enabled()
     rid = secrets.token_hex(8)
     run = Run(rid, {"message": message, "cwd": cwd, "session_id": session_id, "model": model, "effort": effort, "agent": agent, "login": login, "side": side,
                     "auto": auto, "class": rclass, "fork": bool(fork), "mode": mode or "default",
@@ -201,7 +307,7 @@ def start(port, message, cwd, session_id=None, model="auto", effort=None, agent=
             RUNS.pop(old, None)   # keep memory bounded on a 24/7 daemon
     def spawn(msg, sid, frk):
         extra = (account.extra_args(sid, model) if account else []) + list(agent_args or ()) + list(boost_args or ())
-        cmd = build_cmd(run, port, msg, sid, model, None if boost_args else effort, agent, frk, add_dirs, mode, extra)
+        cmd = build_cmd(run, port, msg, sid, model, None if boost_args else effort, agent, frk, add_dirs, mode, extra, live)
         # Outils chargés à la demande (ENABLE_TOOL_SEARCH) : avec les connecteurs claude.ai (des centaines d'outils), tout charger
         # d'emblée coûtait des centaines de milliers de jetons par message. Les outils de ClaudyBot restent toujours visibles (alwaysLoad).
         env = dict(os.environ, CLAUDYBOT_ROOT=str(common.root()), CLAUDYBOT_REMOTE="1", ENABLE_TOOL_SEARCH="true")
@@ -216,9 +322,16 @@ def start(port, message, cwd, session_id=None, model="auto", effort=None, agent=
                 env.pop(k, None)
             env.update(st)
             account.before(sid)
-        run.proc = subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL,
+        if run.proc is not None:
+            _close_stdin(run)
+        run.proc = subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.PIPE if live else subprocess.DEVNULL,
                                     env=env, text=True, encoding="utf-8", errors="replace", bufsize=1,
                                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        if live:
+            with run.live_lock:
+                run.live, run.accepting, run.queued, run.held = True, True, [], None
+                run.first_text, run.first_pending = msg, True
+                _write_user(run, msg)
     run.emit({"t": "start", "run": rid, "model": model, "effort": effort, "agent": agent, "auto": auto, "class": rclass, "auto_note": note,
               "fork": bool(fork), "mode": run.meta["mode"], "account": account.public() if account else None})
     try:   # instantané du dépôt avant le tour (diff par tour, annulation) : ne modifie rien
@@ -247,16 +360,27 @@ def start(port, message, cwd, session_id=None, model="auto", effort=None, agent=
                     d = json.loads(line)
                 except Exception:
                     continue
+                if run.live and d.get("type") == "user" and d.get("isReplay"):   # Claude vient de lire un message de l'entrée
+                    _replayed(run, d)
+                    continue
                 for ev in _norm(run, d):
+                    if ev["t"] == "done" and run.live:
+                        ev = _live_done(run, ev)
+                        if ev is None:
+                            continue
                     if ev["t"] == "done" and account:
                         held = ev; continue   # emitted after the transcript is copied back (and maybe continued on another account)
                     got_done = got_done or ev["t"] == "done"
+                    if ev["t"] == "done" and run.meta.get("handoff") and not ev.get("is_error"):
+                        _handoff(run)
                     run.emit(ev)
             rc = run.proc.wait()
             if not held:
                 break
             if not held.get("limit") or run.meta.get("cancelled"):
                 account.after(run.session_id); account = None
+                if run.meta.get("handoff") and not held.get("is_error"):
+                    _handoff(run)
                 run.emit(held); got_done = True
                 break
             nxt = account.failover(held.get("result") or held.get("error") or "", run.session_id)
@@ -274,7 +398,8 @@ def start(port, message, cwd, session_id=None, model="auto", effort=None, agent=
         if account:
             account.after(run.session_id)
         err = run.proc.stderr.read()[-800:] if run.proc.stderr else ""
-        if not got_done:
+        _close_stdin(run)
+        if not got_done and not any(e.get("t") == "done" for e in run.events):
             run.emit({"t": "done", "result": None, "is_error": True, "cancelled": run.meta.get("cancelled", False),
                       "error": redact.redact(err) or f"code {rc}", "session_id": run.session_id})
         with run.cv:

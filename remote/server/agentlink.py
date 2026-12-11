@@ -9,7 +9,7 @@ l'accord de Monsieur sur le téléphone comme tout outil sensible ; profondeur m
 appelle un autre…) ; 6 créations d'agent par tour au plus ; l'agent bloqué n'est jamais listé, appelé ni créé ;
 journal state/agent-links.jsonl + audit."""
 import unicodedata
-import pathlib, re, secrets, threading, time
+import json, pathlib, re, secrets, threading, time
 from core import common
 from remote.server import runs, agenthome, sessions, auth, logs
 
@@ -23,7 +23,7 @@ AUTO_ALLOW = {"mcp__cbremote__browser_look", "mcp__cbremote__browser_scroll", "m
               "mcp__cbremote__ask_user", "mcp__cbremote__secret_request",
               "mcp__cbremote__routine_suggest",   # une carte à valider : ne crée rien
               # outils pc_* : ils demandent eux-mêmes l'accord de Monsieur (avec le détail de l'action), pas de double question
-              *("mcp__cbremote__pc_" + x for x in ("list", "exec", "launch", "read", "write", "project", "claude")),
+              *("mcp__cbremote__pc_" + x for x in ("list", "exec", "launch", "read", "write", "project", "claude", "switch")),
               # skills : la recherche est libre ; installer ou activer demande l'accord de Monsieur (dans skill_op)
               *("mcp__cbremote__skill_" + x for x in ("search", "install", "enable")),
               # cartes et trajets : lecture seule de services publics (OpenStreetMap) — rien à approuver
@@ -514,7 +514,7 @@ def routines_op(body, parent):
     return {"ok": True, "id": rid, "next": str(cron.next_run(sched, common.now()) or sched)}
 
 PC_ACT = {"pc_list": "info", "pc_exec": "exec", "pc_launch": "launch", "pc_read": "read", "pc_write": "write",
-          "pc_project": "mkproject", "pc_claude": "claude"}
+          "pc_project": "mkproject", "pc_claude": "claude", "pc_switch": "handoff"}
 
 def _pc_desc(tool, b, pc):
     """(phrase courte, détail exact) : la carte affiche la phrase en titre et la commande ou le chemin dans un bloc à part."""
@@ -530,6 +530,8 @@ def _pc_desc(tool, b, pc):
         return f"{verb} un fichier sur {where}", f"{b.get('path')}\n{len(str(b.get('text') or ''))} caractères, ancien fichier sauvegardé"
     if tool == "pc_project":
         return f"créer un projet sur {where}", str(b.get("name"))[:200]
+    if tool == "pc_switch":
+        return f"continuer cette conversation sur {where}", f"{b.get('reason') or ''}\n{('(dossier ' + str(b.get('cwd')) + ')') if b.get('cwd') else ''}".strip()[:600]
     return f"lancer Claude sur {where}", str(b.get("message"))[:600]
 
 def pc_op(body, parent, port):
@@ -538,6 +540,8 @@ def pc_op(body, parent, port):
     if not act:
         return {"error": "outil inconnu"}
     pc = str(body.get("pc") or "").strip() or None
+    if tool == "pc_switch":
+        return pc_switch(body, parent, port)
     if tool == "pc_list":
         return {**devicelink.pcs(), "detail": devicelink.on(pc, {"act": "info"}, port, parent.meta.get("login"))}
     known = [devicelink.H["me_name"](), *devicelink.PEERS().keys()]
@@ -559,6 +563,97 @@ def pc_op(body, parent, port):
     res = devicelink.on(pc, b, port, parent.meta.get("login"))
     _log(action=tool, by=who, run=parent.id, pc=pc, allowed=True, auto=auto, ok=not res.get("error"))
     return res
+
+def _clean_tail(jsonl):
+    """La conversation qui part s'arrête sur une réponse complète : on retire toute fin sans suite (un appel d'outil sans résultat)."""
+    lines = (jsonl or "").splitlines()
+    while lines:
+        try:
+            o = json.loads(lines[-1])
+        except ValueError:
+            lines.pop(); continue
+        c = (o.get("message") or {}).get("content")
+        if o.get("type") == "assistant" and isinstance(c, list) and any(isinstance(x, dict) and x.get("type") == "tool_use" for x in c):
+            lines.pop(); continue
+        break
+    return "\n".join(lines) + "\n"
+
+def pc_switch(body, parent, port):
+    """2.30 : Claude décide de continuer CETTE conversation sur un autre PC (le projet, les fichiers ou le logiciel n'existent que là-bas).
+    Vérifié tout de suite (PC en ligne, dossier présent) ; le passage se fait à la fin du tour, quand la conversation est complète :
+    elle est copiée là-bas et le tour repart avec le même contexte. L'application de Monsieur suit toute seule."""
+    from remote.server import devicelink, permrules
+    me = devicelink.H["me_name"]()
+    peers = devicelink.PEERS()
+    pc = str(body.get("pc") or "").strip()
+    if not pc or pc in ("ici", me):
+        return {"error": "Tu es déjà sur ce PC : indique l'autre PC (voir pc_list)."}
+    if pc not in peers:
+        return {"error": f"PC inconnu : {pc} (connus : {', '.join(peers) or 'aucun autre PC'})"}
+    if parent.meta.get("side") or parent.meta.get("parent_run"):
+        return {"error": "Seule la conversation de Monsieur peut changer de PC (pas un agent appelé par un autre)."}
+    sid = parent.session_id
+    if not sid:
+        return {"error": "La conversation n'est pas encore enregistrée : réessaie après ta prochaine réponse."}
+    reason = str(body.get("reason") or "").strip()[:300]
+    if not reason:
+        return {"error": "Dis pourquoi (reason) : Monsieur le verra."}
+    who = parent.meta.get("agent") or "Claude"
+    red = permrules.pc_red("pc_switch", body)
+    ask = bool(red) or parent.meta.get("policy") == "ask" or bool(auth.cfg().get("pc_switch_ask"))
+    if ask:
+        title, detail = _pc_desc("pc_switch", body, pc)
+        e = _wait_user(parent, "ask", {"question": f"{who} veut {title}", "detail": detail, "red": red, "options": ["Autoriser", "Refuser"], "multi": False, "custom": False})
+        ans = e["answer"] if e["decision"] == "answered" else None
+        if (ans if isinstance(ans, str) else (ans or [""])[0]) != "Autoriser":
+            _log(action="pc_switch", by=who, run=parent.id, pc=pc, allowed=False)
+            return {"error": "Monsieur a refusé (ou n'a pas répondu) : tu restes sur ce PC."}
+    else:
+        runs.emit_up(parent, {"t": "perm_auto", "tool": "mcp__cbremote__pc_switch", "input": f"continuer sur {pc} : {reason}"[:300], "why": "entre vos PC"})
+    agent = parent.meta.get("agent") or None
+    want = str(body.get("cwd") or "").strip() or None
+    chk = devicelink.on(pc, {"act": "handoff", "check": True, "from": me, "agent": agent, "cwd": want or parent.meta.get("cwd"),
+                             "export": {"id": sid, "cwd": parent.meta.get("cwd")}}, port, parent.meta.get("login"))
+    if chk.get("error"):
+        _log(action="pc_switch", by=who, run=parent.id, pc=pc, allowed=True, ok=False, error=str(chk["error"])[:200])
+        return {"error": f"Impossible de passer sur {pc} : {chk['error']}"}
+    parent.meta["handoff"] = {"pc": pc, "cwd": chk.get("cwd"), "reason": reason, "agent": agent, "message": str(body.get("message") or "").strip()[:4000], "from": me}
+    runs.emit_up(parent, {"t": "moving", "pc": pc, "reason": reason, "cwd": chk.get("cwd")})
+    _log(action="pc_switch", by=who, run=parent.id, pc=pc, allowed=True, ok=True, cwd=chk.get("cwd"), session=sid)
+    return {"ok": True, "pc": pc, "cwd": chk.get("cwd"),
+            "note": f"Le passage sur {pc} se fait dès que ce tour est terminé : écris maintenant une phrase courte (ce que tu as fait, ce que tu feras sur {pc}), "
+                    "puis arrête-toi sans lancer d'autre outil. Tu auras toute la conversation là-bas."}
+
+def run_handoff(run):
+    """Appelé par runs.py à la fin du tour (juste avant `done`) quand Claude a demandé pc_switch : copie la conversation sur l'autre PC et y relance le tour."""
+    from remote.server import convsync, devicelink
+    h = run.meta.pop("handoff", None)
+    if not h:
+        return
+    sid, pc = run.session_id, h["pc"]
+    try:
+        time.sleep(0.4)   # le CLI finit d'écrire la fin de la conversation
+        d = convsync.export(sid)
+        if not d:
+            raise ValueError("conversation introuvable sur ce PC")
+        d["jsonl"] = _clean_tail(d["jsonl"])
+        d["cwd"] = run.meta.get("cwd")
+        msg = f"[Changement d'appareil] Cette conversation continue maintenant sur {pc} (elle tournait sur {h['from']}). Raison : {h['reason']}\n" \
+              + (h["message"] or "Reprends là où tu en étais.")
+        body = {"act": "handoff", "from": h["from"], "export": d, "cwd": h["cwd"], "agent": h.get("agent"), "message": msg,
+                "model": run.meta.get("model"), "effort": run.meta.get("effort"), "mode": run.meta.get("mode"),
+                "agent_files": convsync.agent_export(h["agent"]) if h.get("agent") else None}
+        res = devicelink.on(pc, body, devicelink.H.get("port"), run.meta.get("login"))
+        if res.get("error"):
+            raise ValueError(res["error"])
+        run.emit({"t": "moved", "pc": pc, "run": res.get("run"), "session": sid, "cwd": res.get("cwd")})
+        _log(action="pc_switch-done", run=run.id, pc=pc, session=sid, target_run=res.get("run"))
+    except Exception as e:
+        logs.exc("changement d'appareil", e)
+        run.emit({"t": "error", "text": f"Passage sur {pc} impossible : {redact.redact(str(e))[:300]}. La conversation reste sur ce PC."})
+        _log(action="pc_switch-done", run=run.id, pc=pc, session=sid, ok=False, error=redact.redact(str(e))[:200])
+
+runs.HANDOFF = run_handoff
 
 def _auto_pc(tool, body):
     """(sans question ?, raison). « Tout autoriser » couvre aussi les PC ; la liste rouge reste toujours demandée.

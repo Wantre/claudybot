@@ -17,10 +17,16 @@ export function preview(a) {
   const sent = a.last.role === "user";
   return `${sent ? `<span class="ag-sent" aria-label="Message envoyé">${icon("send")}</span>` : ""}<span>${esc(a.last.text || a.last.title || "")}</span>`;
 }
-export function agentHref(a) {   // appui sur un agent = son chat (dernière conversation, sinon une nouvelle) ; ses réglages : appui sur son nom dans le chat
-  const q = new URLSearchParams({ agent: a.slug, agentName: a.name });
-  return a.last?.session ? `#/chat/${encodeURIComponent(a.last.session)}?${q}` : `#/chat/new?${q}`;
+const LIVE = new Set(["working", "thinking", "waiting"]);
+const liveSt = (st) => (st && st.session && LIVE.has(st.state) ? st : null);
+export function agentHref(a, st) {   // appui sur un agent = son chat (dernière conversation, sinon une nouvelle) ; ses réglages : appui sur son nom dans le chat
+  // 2.30 : un agent qui travaille (ici ou sur un autre PC) : on ouvre le tour en cours, et on passe sur le PC qui le fait tourner
+  const q = new URLSearchParams({ agent: a.slug, agentName: a.name }), sid = liveSt(st)?.session || a.last?.session;
+  return sid ? `#/chat/${encodeURIComponent(sid)}?${q}` : `#/chat/new?${q}`;
 }
+/** « Travaille » ; « Travaille · PC-B » quand c'est un autre PC qui le fait. */
+export const stText = (st) => `${st.what || AG_STATE[st.state] || ""}${st.pc && st.pc !== (cfg.pc || state.me?.pc) ? ` · ${st.pc}` : ""}`;
+export const agentGoto = (st) => (liveSt(st) && st.pc ? ` data-goto-pc="${esc(st.pc)}"` : "");
 export const agentProfileHref = (a) => `#/agent/${encodeURIComponent(a.slug)}`;
 
 export async function render(root, { setBar, query }) {
@@ -44,10 +50,10 @@ export async function render(root, { setBar, query }) {
   const list = $("#ag-list", root), heroEl = $("#ag-hero", root), groupsEl = $("#ag-groups", root), q = $("#ag-q", root);
   let data = null, groups = [], status = {}, checkFreq = "off";
 
-  const row = (a) => `<li><a class="ag-row" href="${agentHref(a)}" data-slug="${esc(a.slug)}">
+  const row = (a) => `<li><a class="ag-row" href="${agentHref(a, status[a.slug])}"${agentGoto(status[a.slug])} data-slug="${esc(a.slug)}">
       ${agentAvatar(a.avatar, 52, { state: status[a.slug]?.state })}
       <span class="ag-main"><span class="ag-l1"><b class="ag-name">${esc(a.name)}</b><time class="ag-time">${esc(shortTime(a.last?.updated))}</time></span>
-      <span class="ag-l2">${status[a.slug] ? `<span class="ag-state" data-st="${status[a.slug].state}">${esc(status[a.slug].what || AG_STATE[status[a.slug].state])}</span>` : preview(a)}</span></span></a>
+      <span class="ag-l2">${status[a.slug] ? `<span class="ag-state" data-st="${status[a.slug].state}">${esc(stText(status[a.slug]))}</span>` : preview(a)}</span></span></a>
       <button type="button" class="ag-more" data-slug="${esc(a.slug)}" aria-label="Options de ${esc(a.name)}">${icon("dots")}</button></li>`;
 
   function paint() {
@@ -56,8 +62,8 @@ export async function render(root, { setBar, query }) {
     const match = (a) => !term || `${a.name} ${a.purpose} ${a.last?.text || ""} ${a.section}`.toLowerCase().includes(term);
     const h = data.hero;
     const hs = h && status[h.slug];
-    heroEl.innerHTML = h && match(h) ? `<a class="ag-hero" data-slug="${esc(h.slug)}" href="${agentHref(h)}">${agentAvatar(h.avatar, 108, { star: true, state: hs?.state })}
-      <span class="ag-hero-name">${esc(h.name)}</span>${hs ? `<span class="ag-hero-last ag-state" data-st="${hs.state}">${esc(hs.what)}</span>` : h.last ? `<span class="ag-hero-last">${esc(shortTime(h.last.updated))}</span>` : ""}</a>
+    heroEl.innerHTML = h && match(h) ? `<a class="ag-hero" data-slug="${esc(h.slug)}" href="${agentHref(h, hs)}"${agentGoto(hs)}>${agentAvatar(h.avatar, 108, { star: true, state: hs?.state })}
+      <span class="ag-hero-name">${esc(h.name)}</span>${hs ? `<span class="ag-hero-last ag-state" data-st="${hs.state}">${esc(stText(hs))}</span>` : h.last ? `<span class="ag-hero-last">${esc(shortTime(h.last.updated))}</span>` : ""}</a>
       <button type="button" class="chip ag-checkin${checkFreq === "off" ? "" : " on"}" id="ag-checkin">${icon("clock")}${{ off: "Point régulier : désactivé", "2x": "Point : matin et soir", "4h": "Point : toutes les 4 h" }[checkFreq]}</button>` : "";
     $("#ag-checkin", heroEl)?.addEventListener("click", () => checkinSheet());
     const gs = groups.filter((g) => !term || `${g.name} ${g.members.map((m) => m.name).join(" ")}`.toLowerCase().includes(term));

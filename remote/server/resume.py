@@ -17,6 +17,7 @@ BUSY = None             # fourni par server.py : (session) -> un tour est déjà
 STATE = None            # fourni par server.py : (tour) -> "running" | "done" | None (inconnu : le PC a redémarré)
 BLOCKED = None          # fourni par server.py : (élément) -> date de retour du quota, ou None
 NOTIFY = None           # fourni par server.py : (titre, texte, session)
+INJECT = None           # fourni par server.py : (élément) -> identifiant du tour où le message est entré, ou None (2.30)
 _lock = threading.RLock()
 
 
@@ -160,9 +161,28 @@ def action(iid, what, message=None, when=None, at=None):
         else:
             raise ValueError("action inconnue")
         _save(items)
+    injected = False
+    if what == "now" and INJECT and it.get("kind", "message") == "message" and it.get("session"):
+        # 2.30 : un tour tourne dans cette conversation : le message y entre tout de suite, sans l'arrêter
+        try:
+            run = INJECT(dict(it))
+        except Exception as e:
+            run = None
+            logs.exc("message en attente (envoi dans le tour)", e)
+        if run:
+            with _lock:
+                items = _load()
+                cur = next((x for x in items if x["id"] == iid), None)
+                if cur:
+                    cur.update(status="started", sent=common.iso(), run=run, note=None, error=None, force=False, injected=True)
+                    _save(items)
+            logs.log("info", "message en attente envoyé dans le tour en cours")
+            injected = True
     if what == "now" or (what == "edit" and when == "turn"):
         tick()
-    return listing()
+    out = listing()
+    out["injected"] = injected
+    return out
 
 
 def pause_all(reason):

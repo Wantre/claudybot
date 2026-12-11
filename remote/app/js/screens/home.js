@@ -104,12 +104,13 @@ export async function render(root, { setBar }) {
   const paintRuns = () => {
     const runs = state.runs || [];
     $("#tb-runs-sec", root).hidden = !runs.length;
+    const many = new Set(runs.map((r) => r.pc).filter(Boolean)).size > 1 || runs.some((r) => r.pc && r.pc !== (cfg.pc || state.me?.pc));   // 2.30 : on dit sur quel PC tourne chaque tour dès qu'il y en a plusieurs
     $("#runs", root).innerHTML = runs.map((r) => `<li class="run"><span class="run-orbit" aria-hidden="true">${markSVG({ size: 26, cls: "busy" })}</span>
-      <a class="run-main" href="#/chat/${encodeURIComponent(r.session_id || "")}?run=${r.id}"><b>${esc(r.title || (r.cwd || "").split(/[\\/]/).pop())}</b><small>${esc((r.cwd || "").split(/[\\/]/).filter(Boolean).pop() || "")}${r.since ? ", depuis " + when(r.since).replace("il y a ", "") : ""}</small></a>
-      <button type="button" class="btn small ghost stop" data-run="${r.id}" aria-label="Arrêter ce tour">${icon("stop")}Arrêter</button></li>`).join("");
+      <a class="run-main" href="#/chat/${encodeURIComponent(r.session_id || "")}?run=${r.id}"${r.pc ? ` data-goto-pc="${esc(r.pc)}"` : ""}><b>${esc(r.title || (r.cwd || "").split(/[\\/]/).pop())}</b><small>${esc((r.cwd || "").split(/[\\/]/).filter(Boolean).pop() || "")}${r.since ? ", depuis " + when(r.since).replace("il y a ", "") : ""}${many && r.pc ? ` · ${esc(r.pc)}` : ""}</small></a>
+      <button type="button" class="btn small ghost stop" data-run="${r.id}" data-pc="${esc(r.pc || "")}" aria-label="Arrêter ce tour">${icon("stop")}Arrêter</button></li>`).join("");
     $$("#runs .stop", root).forEach((b) => (b.onclick = async () => {
       if (!(await confirmSheet({ title: "Arrêter le tour ?", text: "Claude s'arrête immédiatement. Le travail déjà fait reste dans la conversation.", ok: "Arrêter", danger: true }))) return;
-      const r = await api.cancel(b.dataset.run).catch(() => ({ ok: false }));
+      const r = await api.cancel(b.dataset.run, b.dataset.pc || undefined).catch(() => ({ ok: false }));
       toast(r.ok ? "Tour arrêté." : "Ce tour était déjà terminé.");
       set({ runs: state.runs.filter((x) => x.id !== b.dataset.run) });
     }));

@@ -13,7 +13,7 @@ import { showLock } from "./lock.js";
 import { bioState, bioId, bioEnable, bioDisable } from "../bio.js";
 import { showOnboarding } from "./onboarding.js";
 
-export const VERSION = "2.29.0";   // version de l'interface (= cache du service worker)
+export const VERSION = "2.30.0";   // version de l'interface (= cache du service worker)
 const b64u = (s) => { const p = "=".repeat((4 - (s.length % 4)) % 4); const r = atob((s + p).replace(/-/g, "+").replace(/_/g, "/")); return Uint8Array.from([...r].map((c) => c.charCodeAt(0))); };
 
 async function pushSub() { try { const reg = await navigator.serviceWorker?.getRegistration(); return await reg?.pushManager?.getSubscription(); } catch { return null; } }

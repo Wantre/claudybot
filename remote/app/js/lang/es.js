@@ -3321,4 +3321,12 @@ export default {"Appareil photo":"Cámara",
 "Ouverture…":"Abriendo…",
 "Pour cette conversation seulement":"Solo para esta conversación",
 "Point de départ des nouvelles conversations":"Punto de partida de las nuevas conversaciones",
-"Mode renforcé désactivé pour cette conversation.":"Modo reforzado desactivado para esta conversación."};
+"Mode renforcé désactivé pour cette conversation.":"Modo reforzado desactivado para esta conversación.",
+"Maintenant, sans arrêter Claude":"Ahora, sin detener a Claude",
+"Claude le reçoit tout de suite et continue ce qu'il fait":"Claude lo recibe al instante y sigue con lo que estaba haciendo",
+"Envoyé dans le tour en cours.":"Enviado dentro del turno en curso.",
+"Changement de PC":"Cambio de PC",
+"Claude va continuer sur « {} »{}.":"Claude seguirá en «{}»{}.",
+"Ce tour ne peut pas recevoir de message en cours : il partira juste après.":"Este turno no puede recibir un mensaje a mitad: saldrá justo después.",
+"Claude continue sur {}":"Claude continúa en {}",
+"aucun tour en cours ne peut recevoir ce message":"ningún turno en curso puede recibir este mensaje"};

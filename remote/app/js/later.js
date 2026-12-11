@@ -37,6 +37,7 @@ function presets() {
 /** Appui long sur « Envoyer » : choisir quand le message partira. onPick({when, at}). */
 export async function laterSheet({ running, onPick }) {
   const body = el(`<div class="later">
+    <button type="button" class="later-opt" data-w="now" ${running ? "" : "hidden"}>${icon("bolt")}<span><b>Maintenant, sans arrêter Claude</b><small>Claude le reçoit tout de suite et continue ce qu'il fait</small></span></button>
     <button type="button" class="later-opt" data-w="turn" ${running ? "autofocus" : "disabled"}>${icon("clock")}<span><b>Après la réponse en cours</b><small>${running ? "Le message part dès que Claude a terminé" : "Aucune réponse en cours"}</small></span></button>
     <button type="button" class="later-opt" data-w="quota" hidden>${icon("gauge")}<span><b>À la réinitialisation du quota</b><small></small></span></button>
     <fieldset class="later-at"><legend>Programmer l'envoi</legend>
@@ -48,6 +49,7 @@ export async function laterSheet({ running, onPick }) {
     <p class="note"><span>Le PC envoie le message, même application fermée. Il doit rester allumé.</span></p></div>`);
   const sh = sheet({ title: "Envoyer plus tard", body });
   const pick = (when, at) => { haptic(10); sh.close(); onPick({ when, at }); };
+  $("[data-w=now]", body).onclick = () => pick("now");
   $("[data-w=turn]", body).onclick = () => pick("turn");
   $$("[data-at]", body).forEach((b) => (b.onclick = () => pick("at", b.dataset.at)));
   $("form", body).onsubmit = (e) => {
@@ -63,6 +65,9 @@ export async function laterSheet({ running, onPick }) {
     b.onclick = () => pick("quota", q.next_reset);
   }
 }
+
+/** Ce que dit la pastille après « Envoyer maintenant » : dans le tour en cours, ou parti à la suite. */
+const sentText = (r) => (r && r.injected ? "Envoyé dans le tour en cours." : "Envoi demandé.");
 
 /** Modifier, envoyer tout de suite ou supprimer un message en attente. */
 export function editSheet(item, { onChange, running = false }) {
@@ -86,7 +91,7 @@ export function editSheet(item, { onChange, running = false }) {
   mode.onchange = () => { time.hidden = mode.value !== "at"; };
   const sh = sheet({ title: "Message en attente", sub: item.title || "", body });
   const act = async (b, done) => {
-    try { const r = await api.queueAct(item.id, b); sh.close(); haptic(8); toast(done); onChange?.(r.items); }
+    try { const r = await api.queueAct(item.id, b); sh.close(); haptic(8); toast(typeof done === "function" ? done(r) : done); onChange?.(r.items); }
     catch (e) { toast(e.message, { kind: "err" }); onChange?.(); }
   };
   body.onsubmit = (e) => {
@@ -95,7 +100,7 @@ export function editSheet(item, { onChange, running = false }) {
     if (mode.value) { b.when = mode.value; if (mode.value === "at") b.at = new Date(time.value).toISOString(); }
     act(b, "Message modifié.");
   };
-  $("[data-a=now]", body).onclick = () => act({ action: "now" }, "Envoi demandé.");
+  $("[data-a=now]", body).onclick = () => act({ action: "now" }, sentText);
   $("[data-a=cancel]", body).onclick = () => act({ action: "cancel" }, "Message supprimé.");
 }
 
@@ -103,7 +108,7 @@ export function editSheet(item, { onChange, running = false }) {
 export function queueRow(item, { onChange, running }) {
   const row = el(`<div class="held-msg" data-id="${esc(item.id)}" data-status="${esc(item.status)}">
     <button type="button" class="held-open">${icon(item.status === "waiting" ? "clock" : "alert")}<span><small></small><span></span></span></button>
-    ${item.status === "waiting" ? "" : `<button type="button" class="btn small ghost" data-a="now">Envoyer</button>`}
+    ${item.status !== "waiting" ? `<button type="button" class="btn small ghost" data-a="now">Envoyer</button>` : item.when === "turn" && running() ? `<button type="button" class="btn small ghost" data-a="now">Maintenant</button>` : ""}
     <button type="button" class="icon-btn" data-a="cancel" aria-label="Supprimer ce message en attente">${icon("x")}</button></div>`);
   $(".held-open small", row).textContent = whenText(item);
   $(".held-open span span", row).textContent = item.message || "Pièce jointe";
@@ -111,7 +116,7 @@ export function queueRow(item, { onChange, running }) {
   $(".held-open", row).onclick = () => editSheet(item, { onChange, running: running() });
   $$("[data-a]", row).forEach((b) => (b.onclick = async () => {
     b.disabled = true; haptic(8);
-    try { const r = await api.queueAct(item.id, { action: b.dataset.a }); toast(b.dataset.a === "now" ? "Envoi demandé." : "Message supprimé."); onChange?.(r.items); }
+    try { const r = await api.queueAct(item.id, { action: b.dataset.a }); toast(b.dataset.a === "now" ? sentText(r) : "Message supprimé."); onChange?.(r.items); }
     catch (e) { toast(e.message, { kind: "err" }); onChange?.(); }
   }));
   return row;

@@ -20,7 +20,7 @@ from remote.server import claudy_ext, agenthome, pinsync, convsync, agentlink, m
 
 APP = ROOT / "remote" / "app"          # real UI (designer)
 TESTC = ROOT / "remote" / "testclient"  # minimal test client
-VERSION = "2.29.0"
+VERSION = "2.30.0"
 EFFORTS = ["low", "medium", "high", "xhigh", "max"]
 SENT = {}   # envois récents identifiés par l'app (file hors ligne) -> réponse déjà donnée
 MODELS = [{"id": "auto", "label": "Auto (routeur)"}, {"id": "haiku", "label": "Haiku — rapide"},
@@ -91,8 +91,11 @@ def agents_list():
             for a in reg if a.get("slug") not in have]
     return out
 
-def peer_gather(path, login, timeout=7):
-    """La même question à tous les autres PC, en parallèle : {nom: réponse}. Un PC éteint ne bloque pas les autres."""
+_peer_down = {}   # nom du PC -> instant où il n'a pas répondu (voir `quick`)
+
+def peer_gather(path, login, timeout=7, quick=False):
+    """La même question à tous les autres PC, en parallèle : {nom: réponse}. Un PC éteint ne bloque pas les autres.
+    quick : un PC qui n'a pas répondu il y a moins de 30 s est sauté (ouvrir une conversation ne doit pas attendre un PC éteint à chaque fois)."""
     res = {}
     hd = {"X-CBR-Login": login, "X-CBR": "1"}
     tok = vault.get("REMOTE_PROXY_TOKEN")
@@ -100,12 +103,16 @@ def peer_gather(path, login, timeout=7):
         hd["X-CBR-Proxy-Token"] = tok
 
     def get(name, peer):
+        if quick and time.time() - _peer_down.get(name, 0) < 30:
+            return
         try:
             r, _ = peer_open(peer, path, hd, timeout=timeout - 1)
             if getattr(r, "code", 200) < 400:
                 res[name] = json.loads(r.read() or b"{}")
+            _peer_down.pop(name, None)
         except Exception:
-            pass
+            if quick:
+                _peer_down[name] = time.time()
     th = [threading.Thread(target=get, args=(n, pr), daemon=True) for n, pr in peers().items()]
     [t.start() for t in th]; [t.join(timeout) for t in th]
     return res
@@ -142,6 +149,54 @@ def merge_peer_sessions(local, q, login):
             by[s["id"]]["running"] = cur.get("running") or s.get("running")
     out = sorted(by.values(), key=lambda s: s.get("updated") or "", reverse=True)
     return out[:int(q.get("limit", 100))]
+
+def where_local(sid):
+    """Où en est cette conversation sur CE PC : présente, en cours, dernière modification."""
+    import datetime as _dt
+    f = sessions.find_file(sid)
+    run = runs.running_for(sid)
+    upd = None
+    if f:
+        try:
+            upd = _dt.datetime.fromtimestamp(f.stat().st_mtime, _dt.timezone.utc).isoformat()
+        except OSError:
+            pass
+    return {"pc": me_name(), "has": bool(f), "running": run.id if run else None, "updated": upd}
+
+def where(sid, login, local=False):
+    """Sur quel PC se trouve une conversation (ou ce qui s'y fait) : celui où elle tourne, sinon celui qui l'a le plus récemment.
+    L'application s'en sert pour basculer toute seule sur le bon appareil, quel que soit le lien qui l'ouvre (agent, tour en cours, notification)."""
+    here = where_local(sid)
+    pcs = [here]
+    if not local and peers():
+        res = peer_gather("/api/where?local=1&session=" + urllib.parse.quote(sid or ""), login, timeout=3, quick=True)
+        for n, r in res.items():
+            x = (r.get("pcs") or [{}])[0] if isinstance(r, dict) else {}
+            if x:
+                pcs.append({**x, "pc": n})
+    def rank(x):
+        return (1 if x.get("running") else 0, 1 if x.get("has") else 0, x.get("updated") or "")
+    top = max(pcs, key=rank)   # à égalité, ce PC (premier de la liste)
+    return {"session": sid, "best": top["pc"] if (top.get("running") or top.get("has")) else None, "pcs": pcs}
+
+def merge_peer_runs(local, login):
+    """Les tours en cours de tous les PC, chacun avec le PC qui le fait tourner."""
+    out = [{**r, "pc": me_name()} for r in local]
+    for n, d in peer_gather("/api/runs", login, timeout=4, quick=True).items():
+        out += [{**r, "pc": n} for r in (d.get("runs") or []) if isinstance(r, dict)]
+    return out
+
+_AG_RANK = {"waiting": 3, "working": 2, "thinking": 1, "blocked": 0}
+
+def merge_peer_status(local, login):
+    """Ce que font les agents, sur tous les PC. Un agent actif sur deux PC : celui qui attend Monsieur d'abord, puis celui qui travaille."""
+    out = {k: {**v, "pc": me_name()} for k, v in local.items()}
+    for n, d in peer_gather("/api/agents/status", login, timeout=4, quick=True).items():
+        for slug, v in (d.get("status") or {}).items():
+            cur = out.get(slug)
+            if isinstance(v, dict) and (not cur or _AG_RANK.get(v.get("state"), 0) > _AG_RANK.get(cur.get("state"), 0)):
+                out[slug] = {**v, "pc": n}
+    return out
 
 def _skill_dirs():
     """Skills actifs de ClaudyBot chargés à chaque tour (dossier --add-dir dont .claude/skills pointe vers les skills actifs)."""
@@ -226,6 +281,11 @@ desktop.PANIC = lambda why: claudy_ext3.stop_all(why)                           
 devicelink.PEERS, devicelink.OPEN = peers, peer_open
 push.ME = me_name
 devicelink.H.update(me_name=me_name, pcs_status=pcs_status, read_only=read_only, rcfg=rcfg, version=VERSION)
+def _handoff_chat(b, login, port):   # 2.30 : une conversation arrive d'un autre PC : le tour repart avec la même préparation qu'un envoi de l'application
+    got = {}
+    send_chat(b, login, port, lambda o, c=200: got.update(code=c, data=o))
+    return got
+devicelink.H["chat"] = _handoff_chat
 triggers.PCS = pcs_status
 
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob:; connect-src 'self'; "
@@ -296,6 +356,15 @@ def send_chat(b, login, port, J):
     if atts:
         msg = (msg + "\n\n" if msg else "") + "Pièces jointes envoyées depuis le téléphone (lis-les avec l'outil Read) :\n" + \
               "\n".join(f"- {a}" for a in atts)
+    if b.get("inject"):   # 2.30 : « Envoyer maintenant » : le message entre dans le tour en cours, sans l'arrêter
+        run = runs.running_for(sid) if sid else None
+        if not run or not runs.inject(run, msg):
+            return J({"error": "aucun tour en cours ne peut recevoir ce message", "inject": False}, 409)
+        auth.audit("chat-inject", login=login, session=sid, chars=len(msg), attachments=len(atts))
+        out = {"run": run.id, "injected": True}
+        if cid:
+            SENT[cid] = out
+        return J(out)
     def done(run):
         last = next((e for e in reversed(run.events) if e["t"] == "done"), {})
         txt = (last.get("result") or last.get("error") or "Tour terminé").strip()
@@ -349,7 +418,8 @@ def send_chat(b, login, port, J):
     if boost and model in (None, "", "auto"):
         model = "opus"   # chef d'orchestre : le modèle le plus fort ; les sous-agents gardent chacun le leur
     run = runs.start(port, msg, cwd, sid, model, effort, agent, done, login, bool(b.get("fork")),
-                     ([engine.uploads_dir()] if atts else []) + agent_dirs + _skill_dirs(), mode, account=acct, boost=boost, boost_args=bargs, agent_args=agent_args)
+                     ([engine.uploads_dir()] if atts else []) + agent_dirs + _skill_dirs(), mode, account=acct, boost=boost, boost_args=bargs, agent_args=agent_args,
+                     live=True)
     if not b.get("voice"):   # gardé pour être remis en attente si la limite coupe ce tour
         run.meta["chat_body"] = dict({k: b[k] for k in resume.KEEP + ("message", "_tries") if b.get(k) not in (None, "", [])}, cwd=cwd, _login=login)
     if group:
@@ -903,8 +973,13 @@ class H(http.server.BaseHTTPRequestHandler):
             if h and "base" in h:   # indices absolus (2.15) : offset = index du premier élément renvoyé
                 h["offset"] = h["base"]; h["total"] = h["base"] + len(h["items"])
             return J(h or {"error": "session introuvable"}, 200 if h else 404)
+        if p == "/api/where":
+            return J(where(q.get("session") or "", login, local=bool(q.get("local")) or bool(self.proxied_req)))
         if p == "/api/agents/status":
-            return J({"status": agentlink.status()})
+            st = agentlink.status()
+            if q.get("pcs") == "all" and not self.proxied_req and peers():
+                st = merge_peer_status(st, login)
+            return J({"status": st})
         if p == "/api/groups":
             return J({"groups": groups.listing()})
         if p == "/api/suggestions":
@@ -967,8 +1042,11 @@ class H(http.server.BaseHTTPRequestHandler):
         if p == "/api/pcs/link":   # tous les PC et l'état de celui-ci
             return J({**devicelink.pcs(), "here": devicelink.info()})
         if p == "/api/runs":
-            return J({"runs": [{"id": r.id, "session_id": r.session_id, "done": r.done, "cwd": r.meta["cwd"], "model": r.meta["model"],
-                                "started": r.started} for r in runs.RUNS.values() if not r.done or q.get("all")]})
+            rl = [{"id": r.id, "session_id": r.session_id, "done": r.done, "cwd": r.meta["cwd"], "model": r.meta["model"],
+                   "started": r.started, "agent": r.meta.get("agent")} for r in runs.RUNS.values() if not r.done or q.get("all")]
+            if q.get("pcs") == "all" and not self.proxied_req and peers():
+                rl = merge_peer_runs(rl, login)
+            return J({"runs": rl})
         m = re.fullmatch(r"/api/runs/(\w+)/events", p)
         if m and not self.origin_ok():
             return self.send_json({"error": "origine non autorisée"}, 403)
@@ -1674,6 +1752,12 @@ def main():
         push.notify("Message envoyé · " + me_name(), it["message"][:140], f"/#/chat/{it['session']}" if it.get("session") else "/#/conversations", kind="done")
         return got["data"]["run"]
 
+    def injected_turn(it):   # 2.30 : « Envoyer maintenant » : le message entre dans le tour en cours (même préparation qu'un envoi)
+        sent = dict(it.get("body") or {}, message=it["message"], session_id=it["session"], inject=True)
+        got = {}
+        send_chat(sent, it.get("login"), port, lambda o, c=200: got.update(code=c, data=o))
+        return (got.get("data") or {}).get("run") if got.get("code") == 200 and (got.get("data") or {}).get("injected") else None
+
     def turn_state(rid):
         if rid.startswith("ext:"):   # réponse en cours ailleurs (application Claude, terminal) : on attend le silence
             h = sessions.history(rid[4:], 1)
@@ -1690,6 +1774,7 @@ def main():
             acct = None
         return quota.blocked(model, acct.id if acct else None)
     resume.STARTER, resume.BUSY, resume.STATE, resume.BLOCKED = queued_turn, runs.running_for, turn_state, blocked
+    resume.INJECT = injected_turn
     resume.NOTIFY = lambda title, text, sid: push.notify(title + " · " + me_name(), text[:200], f"/#/chat/{sid or ''}", kind="done")
     voicehub.background()   # listes de modèles relues une fois par jour, mises à jour des voix installées (2.19.0)
     def _artifacts_watch():   # 2.24 : garder la copie des artefacts tant que leurs fichiers existent encore

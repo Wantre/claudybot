@@ -1,6 +1,7 @@
 // ClaudyBot Remote : démarrage, routeur, coque (barre du haut, onglets, bannières), verrouillage.
 import { init as initLang } from "./i18n.js";
 import { api, cfg, saveCfg } from "./api.js";
+import { watchPcLinks } from "./pcroute.js";
 import { state, set, on } from "./state.js";
 import { $, $$, el, settings, setSetting, applyPrefs, haptic, toast, closeAllSheets, esc } from "./ui.js";
 import { icon } from "./icons.js";
@@ -165,6 +166,8 @@ async function watch() {
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { if (!document.querySelector(".call")) maybeAutoLock(); watch(); } else markActive(); });
 addEventListener("online", () => set({ online: true })); addEventListener("offline", () => set({ online: false }));
 ["pointerdown", "keydown"].forEach((t) => addEventListener(t, markActive, { passive: true }));
+
+watchPcLinks();   // 2.30 : un lien qui sait sur quel PC il mène y bascule avant de s'ouvrir
 
 // Copier les blocs de code (délégation)
 document.addEventListener("click", async (e) => {

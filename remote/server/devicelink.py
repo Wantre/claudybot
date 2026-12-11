@@ -1,7 +1,7 @@
 """Tous les PC de Monsieur reliés : depuis le téléphone ou un autre PC, Claude agit sur un PC (comme OpenBot).
 Actions : info (état du PC), exec (commande PowerShell, liste rouge du terminal), launch (ouvrir une app, un fichier ou une URL
 dans la session Windows ouverte), read / write (fichier texte, sauvegarde avant écriture), mkproject (nouveau projet git),
-claude (un tour Claude Code sur ce PC, réponse rendue).
+claude (un tour Claude Code sur ce PC, réponse rendue), handoff (2.30 : une conversation arrive d'un autre PC et le tour y reprend).
 Garde-fous :
 - entre PC : seulement par le relais authentifié (identité Tailscale / jeton de relais) ;
 - côté Claude (outils pc_*), chaque action qui change quelque chose demande l'accord de Monsieur sur le téléphone ;
@@ -165,6 +165,48 @@ def claude(message, cwd=None, port=None, login=None, wait=True):
     last = next((e for e in reversed(run.events) if e.get("t") == "done"), None)
     return {"run": run.id, "cwd": wd, "session": run.session_id, "reply": ((last or {}).get("result") or (last or {}).get("error") or "toujours en cours")[:30000]}
 
+def handoff(b, port=None, login=None):
+    """2.30 : Claude d'un autre PC continue ICI sa conversation (même contexte, même identifiant). `check` : seulement vérifier que c'est possible.
+    Arrive : la conversation (export), le dossier voulu sur ce PC, l'agent (et ses fichiers s'ils manquent), la consigne pour la suite."""
+    from remote.server import convsync, agenthome
+    d = b.get("export") or {}
+    sid = str(d.get("id") or "")
+    if not sid or not all(c.isalnum() or c in "-_" for c in sid):
+        raise ValueError("conversation invalide")
+    check, source, me = bool(b.get("check")), str(b.get("from") or "un autre PC")[:60], H["me_name"]()
+    agent = b.get("agent") or None
+    if agent and (not isinstance(agent, str) or not agenthome.SLUG.match(agent) or agenthome._blocked({"slug": agent})):
+        raise ValueError("agent inconnu ici")
+    if agent:
+        if b.get("agent_files") and not check:
+            convsync.agent_install(b["agent_files"], source)   # seulement les fichiers qui manquent ici
+        wd = str(agenthome.agent_cwd(agent, create=not check))   # un agent reprend dans son dossier, comme la synchro des conversations
+    else:
+        wd = b.get("cwd") or d.get("cwd")
+        if not wd or not os.path.isdir(wd):
+            raise ValueError(f"dossier introuvable sur {me} : {wd or 'aucun dossier indiqué'} (donne le chemin de ce PC-là dans « cwd »)")
+    if _ro(wd):
+        raise PermissionError(f"dossier en lecture seule ({common.protected_label()})")
+    if check:
+        return {"ok": True, "pc": me, "cwd": wd}
+    if not H.get("chat"):
+        raise RuntimeError("reprise impossible sur ce PC")
+    res = convsync.install_at(d, source, wd, agent)
+    if res == "divergente":
+        raise ValueError(f"cette conversation existe aussi sur {me} avec une suite différente : rien n'a été modifié")
+    if res in ("ignorée", "vide"):
+        raise ValueError("conversation illisible")
+    msg = str(b.get("message") or "").strip() or "Continue là où tu en étais."
+    body = {"message": msg, "session_id": sid, "agent": agent, "effort": b.get("effort") or None, "force": True,
+            "mode": b.get("mode") if b.get("mode") in ("default", "acceptEdits", "plan") else "default"}
+    got = H["chat"]({**body, "model": b.get("model") or "auto"}, login, port)
+    if got.get("code") == 400 and "modèle" in str((got.get("data") or {}).get("error") or ""):   # le modèle d'ici n'existe pas là : Auto
+        got = H["chat"]({**body, "model": "auto"}, login, port)
+    if got.get("code") != 200 or not (got.get("data") or {}).get("run"):
+        raise ValueError((got.get("data") or {}).get("error") or "le tour n'a pas pu repartir")
+    _log(action="handoff", **{"from": source}, session=sid, cwd=wd, run=got["data"]["run"], install=res, agent=agent)
+    return {"ok": True, "run": got["data"]["run"], "session": sid, "cwd": wd, "pc": me, "install": res}
+
 def handle(b, port=None, login=None):
     act = b.get("act")
     if act == "info":
@@ -181,6 +223,8 @@ def handle(b, port=None, login=None):
         return mkproject(b.get("name"))
     if act == "claude":
         return claude(b.get("message"), b.get("cwd"), port, login, b.get("wait", True))
+    if act == "handoff":
+        return handoff(b, port or H["port"], login)
     raise ValueError("action inconnue")
 
 # ---- côté appelant : agir sur un PC (celui-ci ou un pair)

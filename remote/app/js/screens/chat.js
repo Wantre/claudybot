@@ -26,6 +26,7 @@ import { groupSheet, suggestCard, stackAvatars } from "../team.js";
 import { ensureConnectors, connectorTool, appIcon } from "../connectors.js";
 import { newCid, queueSend, unqueue } from "../outbox.js";
 import { queueRow, isOpen } from "../later.js";
+import { ensurePc, switchPc } from "../pcroute.js";
 import { setupQuotes, splitQuotes, quoteCards, findQuoted } from "../quote.js";
 import { createSpeaker } from "../speech.js";
 import { sheet } from "../ui.js";
@@ -121,6 +122,7 @@ function toolSummary(name, input) {
     case "mcp__cbremote__browser_type": return `${i.element || i.ref || ""} · ${(i.text || "").slice(0, 60)}`;
     case "mcp__cbremote__browser_look": case "mcp__cbremote__browser_scroll": case "mcp__cbremote__browser_back": case "mcp__cbremote__browser_close": return i.page || "";
     case "mcp__cbremote__pc_exec": return `${i.pc || "ce PC"} · ${i.cmd || ""}`;
+    case "mcp__cbremote__pc_switch": return `${i.pc || ""} · ${(i.reason || "").slice(0, 70)}`;
     case "mcp__cbremote__agent_ask": return `${i.agent || ""} · ${(i.message || "").slice(0, 60)}`;
     default: return typeof input === "string" ? input.slice(0, 80) : "";
   }
@@ -130,7 +132,7 @@ const VERB = { Bash: "Commande", Read: "Lecture", Write: "Écriture", Edit: "Mod
   mcp__cbremote__agent_ask: "Message à un agent", mcp__cbremote__agents_list: "Agents", mcp__cbremote__agent_create: "Nouvel agent", mcp__cbremote__agent_history: "Historique d'agent",
   mcp__cbremote__ask_user: "Question à Monsieur", mcp__cbremote__secret_request: "Coffre", mcp__cbremote__routine_save: "Routine", mcp__cbremote__routine_list: "Routines",
   mcp__cbremote__pc_list: "PC reliés", mcp__cbremote__pc_exec: "Commande sur un PC", mcp__cbremote__pc_launch: "Ouvrir sur un PC", mcp__cbremote__pc_read: "Lecture sur un PC",
-  mcp__cbremote__pc_write: "Écriture sur un PC", mcp__cbremote__pc_project: "Projet sur un PC", mcp__cbremote__pc_claude: "Claude sur un PC",
+  mcp__cbremote__pc_write: "Écriture sur un PC", mcp__cbremote__pc_project: "Projet sur un PC", mcp__cbremote__pc_claude: "Claude sur un PC", mcp__cbremote__pc_switch: "Changement de PC",
   mcp__cbremote__browser_open: "Navigateur", mcp__cbremote__browser_look: "Regarde la page", mcp__cbremote__browser_click: "Clic dans le navigateur",
   mcp__cbremote__browser_type: "Saisie dans le navigateur", mcp__cbremote__browser_scroll: "Défile la page", mcp__cbremote__browser_back: "Page précédente", mcp__cbremote__browser_close: "Ferme le navigateur" };
 // Ce que Claude est en train de faire, au présent (barre de travail en direct)
@@ -161,6 +163,7 @@ export async function render(root, { params, query, setBar }) {
   root.innerHTML = `<div class="chat-scroll" id="cs"><div class="thread" id="thread" role="log" aria-label="Conversation" aria-live="polite">${isNew ? "" : skeleton(3, "msg")}</div></div>
     <button type="button" class="jump" id="jump" hidden aria-label="Aller en bas">${icon("down")}</button>`;
   const cs = $("#cs", root), thread = $("#thread", root), jump = $("#jump", root);
+  if (sid) await ensurePc(sid);   // 2.30 : une conversation (agent, tour en cours, notification) qui vit sur un autre PC : on y passe avant de la lire
   // En-tête compact (comme Grok Bot) : avatar + nom seul ; appui sur le nom = profil et réglages de l'agent ; « … » = le reste
   let agentInfo = null, groupInfo = null, barState = "";
   const pcName = () => cfg.pc || state.me?.pc || "";
@@ -462,7 +465,7 @@ export async function render(root, { params, query, setBar }) {
   };
 
   // ---------- événements du flux (contrat remote/server/runs.py)
-  let typingEl = null, liveTxt = "", hadThink = 0;
+  let typingEl = null, liveTxt = "", hadThink = 0, moved = null;
   let callHook = null;
   function onEvent(ev) {
     if (callHook) { try { callHook(ev); } catch { /* l'appel ne casse jamais le fil */ } }
@@ -509,6 +512,11 @@ export async function render(root, { params, query, setBar }) {
         const cxw = connectorTool(ev.name);
         workBar(cxw ? `${cxw.label} · ${cxw.action}`.slice(0, 90) : `${DOING[ev.name] || VERB[ev.name] || ev.name.replace(/^mcp__\w+?__/, "")} ${toolSummary(ev.name, ev.input)}`.trim().slice(0, 90)); break;
       }
+      case "injected": {   // 2.30 : message envoyé « maintenant » : Claude le reçoit sans s'arrêter, la suite se range sous lui
+        if (rafMd) { cancelAnimationFrame(rafMd); rafMd = 0; }
+        if (live) { live.classList.remove("live"); live.innerHTML = md(liveTxt); live = null; liveTxt = ""; }
+        endGrp(); userMsg(ev.text || "", null); turn = null; stick = true; haptic(8); down(true);
+        if (!typingEl) typingEl = typing(); break; }
       case "tool_result": toolResult(ev.text, { id: ev.id, imgs: ev.imgs }); if (wb) workBar("Réfléchit"); break;
       case "agent_reply": addAgentReply(ev); if (wb) workBar("Réfléchit"); break;
       case "browser": {   // une carte par navigateur, mise à jour à chaque page : la vue en direct est à un toucher
@@ -534,6 +542,8 @@ export async function render(root, { params, query, setBar }) {
         else if (ev.status === "allowed_warning") toast(`Limite bientôt atteinte${at ? " (réinitialisation à " + at + ")" : ""}`);
         break; }
       case "error": t.append(el(`<p class="turn-err" role="alert">${icon("alert")}<span>${esc(ev.text || "Erreur")}</span></p>`)); break;
+      case "moving": endGrp(); t.append(el(`<p class="turn-err soft cb-switch" role="status">${icon("pc")}<span>Claude va continuer sur « ${esc(ev.pc)} »${ev.reason ? " : " + esc(ev.reason) : ""}.</span></p>`)); haptic(8); break;
+      case "moved": moved = ev; break;   // le tour repart sur l'autre PC : on le suit quand celui-ci se termine
       case "account_switch": t.append(el(`<p class="turn-err soft cb-switch" role="status">${icon("route")}<span>« ${esc(ev.from?.label || "")} » a atteint sa limite : la suite continue sur « ${esc(ev.to?.label || "")} », avec tout le contexte.</span></p>`));
         haptic([10, 40, 10]); toast(`Bascule sur « ${ev.to?.label || ""} »`); break;
       case "done": {
@@ -562,6 +572,7 @@ export async function render(root, { params, query, setBar }) {
         if (document.visibilityState === "visible" && !document.querySelector(".call")) toast(ev.is_error ? "Tour terminé avec une erreur." : "Tour terminé.");
         api.addInbox({ id: "done-" + (doneRun || ev.session_id || sid) + "-" + ev.i, kind: ev.is_error ? "fail" : "done", title: ev.cancelled ? "Tour arrêté" : ev.is_error ? "Tour en erreur" : "Tour terminé",
           body: (session?.title || $$(".msg.user .bubble", thread).pop()?.textContent || "").slice(0, 80) + (ev.cost != null ? " · " + money(ev.cost) : ""), href: "#/chat/" + encodeURIComponent(ev.session_id || sid || "") });
+        if (moved) { const mv = moved; moved = null; followMove(mv); }
         break;
       }
     }
@@ -646,10 +657,18 @@ export async function render(root, { params, query, setBar }) {
   }
   /** Garde le message sur le PC : après la réponse en cours, à une heure, ou à la réinitialisation. */
   async function queueIt(b, later) {
+    const now = later.when === "now";   // 2.30 : « Maintenant » : dans le tour en cours, sans l'arrêter
+    if (now) later = { ...later, when: "turn" };
     for (let i = 0; i < 60 && later.when === "turn" && sending && !run; i++) await new Promise((r) => setTimeout(r, 150));
     try {
       const r = await api.queueAdd({ message: b.message, session_id: sid || undefined, cwd: sid || groupInfo ? undefined : (b.cwd || cwd), group: groupInfo?.id, everyone: b.everyone, mentions: b.mentions, agent: groupInfo ? undefined : b.agent, model: b.model, effort: b.effort, boost: b.boost, ephemeral: b.ephemeral, style: convStyle || undefined, attachments: b.attachments && b.attachments.length ? b.attachments : undefined, when: later.when, at: later.at, after: run || undefined });
       mine.add(r.item.id); haptic([8, 30, 8]);
+      if (now && run && r.item.status === "waiting") {
+        try {
+          const a = await api.queueAct(r.item.id, { action: "now" });
+          toast(a.injected ? "Envoyé dans le tour en cours." : "Ce tour ne peut pas recevoir de message en cours : il partira juste après.");
+        } catch (e) { toast(e.message, { kind: "err" }); }
+      }
       await refreshQueue();   // la ligne au-dessus du champ dit quand il partira
     } catch (e) {
       toast(e.status === 0 ? "PC injoignable : le message n'a pas été mis en attente." : e.message, { kind: "err" });
@@ -665,6 +684,15 @@ export async function render(root, { params, query, setBar }) {
     const msg = hit.closest(".msg"); msg.classList.remove("flash"); void msg.offsetWidth; msg.classList.add("flash");
   }
 
+  /** 2.30 : Claude a continué cette conversation sur un autre PC : on passe sur ce PC et on suit son tour, dans le même fil. */
+  function followMove(mv) {
+    if (!mv.run || !alive) return;
+    switchPc(mv.pc, { quiet: true });
+    toast(`Claude continue sur ${mv.pc}`);
+    if (mv.cwd) cwd = mv.cwd;
+    stick = true; turn = null; newTurn(); typingEl = typing(); down(true);
+    attach(mv.run);
+  }
   function attach(runId, from = 0) {
     run = runId; shownRuns.add(runId); t0 = performance.now(); composer.setRunning(true);
     closeStream = api.stream(runId, onEvent, { from, onState: (s) => { cs.classList.toggle("reconnecting", s === "retry"); } });

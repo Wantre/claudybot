@@ -80,6 +80,14 @@ AGENT_TOOLS += [
      "inputSchema": {"type": "object", "properties": {"pc": PC, "name": {"type": "string"}}, "required": ["name"]}},
     {"name": "pc_claude", "description": "Lance un tour Claude Code sur un autre PC de Monsieur (par ex. pour réparer ce PC depuis l'autre) et rend sa réponse. Monsieur accepte.",
      "inputSchema": {"type": "object", "properties": {"pc": PC, "message": {"type": "string"}, "cwd": {"type": "string"}}, "required": ["message"]}},
+    {"name": "pc_switch", "description": "Continue CETTE conversation sur un autre PC de Monsieur, avec le même contexte : à utiliser seulement si le travail ne peut se faire que là-bas "
+     "(le projet, les fichiers, le logiciel ou le matériel nécessaires n'existent que sur l'autre PC) ou si Monsieur le demande. Pour une action ponctuelle, reste ici et utilise pc_exec, pc_read ou pc_claude. "
+     "Vérifié tout de suite (PC en ligne, dossier présent là-bas, sinon erreur). Le passage se fait à la fin de ce tour : écris une phrase courte puis arrête-toi sans lancer d'autre outil. "
+     "L'application de Monsieur bascule toute seule sur ce PC.",
+     "inputSchema": {"type": "object", "properties": {"pc": {"type": "string", "description": "Nom de l'autre PC (voir pc_list)."},
+                     "reason": {"type": "string", "description": "Pourquoi : Monsieur le voit."},
+                     "cwd": {"type": "string", "description": "Dossier de travail sur l'autre PC (chemin de CE PC-là). Vide : le même chemin qu'ici, s'il existe là-bas."},
+                     "message": {"type": "string", "description": "Consigne pour la suite, une fois là-bas. Vide : reprendre où tu en étais."}}, "required": ["pc", "reason"]}},
     {"name": "skill_search", "description": "Cherche parmi les skills installés dans ClaudyBot (actifs ou en bibliothèque). Rend nom, description, état.",
      "inputSchema": {"type": "object", "properties": {"q": {"type": "string"}}, "required": ["q"]}},
     {"name": "skill_install", "description": "Installe des skills depuis un lien GitHub (dépôt ou /tree/<branche>/<dossier>) dans la bibliothèque ClaudyBot, avec audit de sécurité. Monsieur accepte sur son téléphone.",
@@ -179,7 +187,7 @@ ACTIONS = {"artifact_publish": "artifact", **{"phone_" + x: "phone" for x in ("l
            "agents_list": "list", "agent_ask": "ask", "agent_history": "history", "agent_create": "create",
            "ask_user": "ask_user", "secret_request": "secret", "routine_list": "routine_list", "routine_save": "routine",
            "routine_suggest": "suggest",
-           "pc_list": "pc", "pc_exec": "pc", "pc_launch": "pc", "pc_read": "pc", "pc_write": "pc", "pc_project": "pc", "pc_claude": "pc",
+           "pc_list": "pc", "pc_exec": "pc", "pc_launch": "pc", "pc_read": "pc", "pc_write": "pc", "pc_project": "pc", "pc_claude": "pc", "pc_switch": "pc",
            "skill_search": "skill", "skill_install": "skill", "skill_enable": "skill"}
 
 def agents(name, args):

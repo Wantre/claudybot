@@ -180,6 +180,14 @@ def _remember(shared, path):
 
 def _parse_line(d, off, items, shared, asks=None, timg=None):
     t = d.get("type")
+    if t == "attachment" and not d.get("isSidechain"):   # 2.30 : message envoyé pendant le travail de Claude (« queued_command »)
+        a = d.get("attachment") or {}
+        if a.get("type") == "queued_command":
+            p = a.get("prompt")
+            txt = user_text(p if isinstance(p, str) else "".join(x.get("text", "") for x in p or [] if isinstance(x, dict) and x.get("type") == "text"))
+            if txt.strip():
+                items.append({"role": "user", "kind": "text", "text": txt, "ts": d.get("timestamp"), "mid": True})
+        return
     if t not in ("user", "assistant") or d.get("isSidechain") or d.get("isMeta"):
         return
     ts = d.get("timestamp")

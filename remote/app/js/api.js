@@ -138,10 +138,12 @@ export const Live = {
   sessionAfter: (id, n, wait) => reqNet("GET", `/api/session/${encodeURIComponent(id)}`, { q: wait ? { after: n, wait: 1, t: 25 } : { after: n }, timeout: wait ? 34000 : 15000 }),   // seulement les messages après N
   agents: () => req("GET", "/api/agents"),                       // {agents, models}
   permissions: () => req("GET", "/api/permissions").then((d) => d.pending),
-  runs: () => req("GET", "/api/runs").then((d) => d.runs),
+  runs: () => req("GET", "/api/runs", { q: { pcs: "all" }, pc: null }).then((d) => d.runs),   // 2.30 : les tours de tous les PC, chacun avec son PC
   route: (text) => req("GET", "/api/route", { q: { text } }),    // {class, model, effort, ...}
   chat: (b, pc) => req("POST", "/api/chat", { body: b, timeout: 30000, pc }), // {run, model, effort}
-  cancel: (run) => req("POST", `/api/runs/${run}/cancel`, { body: {} }),
+  cancel: (run, pc) => req("POST", `/api/runs/${run}/cancel`, { body: {}, pc }),
+  /** 2.30 : sur quel PC est cette conversation (là où elle tourne, sinon la plus récente) : {best, pcs:[{pc, has, running, updated}]} */
+  where: (session) => req("GET", "/api/where", { q: { session }, pc: null, timeout: 3000 }),
   decide: (id, decision) => req("POST", `/api/permissions/${id}`, { body: { decision } }),
   permSettings: () => req("GET", "/api/permissions/settings"),
   setPermSettings: (b) => req("POST", "/api/permissions/settings", { body: b }),
@@ -184,7 +186,7 @@ export const Live = {
   pcappAct: (act) => req("POST", `/api/pcapp/${act}`, { body: {} }),
   autostartSet: (on) => req("POST", "/api/autostart", { body: { open_app: !!on } }),
   usage: () => req("GET", "/api/usage"),
-  limits: (refresh) => req("GET", "/api/limits" + (refresh ? "?refresh=1" : ""), { timeout: 45000 }),
+  limits: (refresh) => req("GET", "/api/limits" + (refresh ? "?refresh=1" : ""), { timeout: 30000 }),
   callAsk: (session_id, question) => req("POST", "/api/call/ask", { body: { session_id, question } }),
   enhance: (text, session) => req("POST", "/api/enhance", { body: { text, session }, timeout: 100000 }),
   cleanNote: (text) => req("POST", "/api/note", { body: { text }, timeout: 100000 }),
@@ -299,7 +301,8 @@ export const api = {
   setPermSettings: (b) => (api.mode === "live" ? Live.setPermSettings(b) : Promise.resolve({ auto_all: !!b.auto_all, rules: [], note: "" })),
   sessionAfter: (id, n, wait) => (api.mode === "live" ? Live.sessionAfter(id, n, wait) : new Promise((ok) => setTimeout(() => ok({ items: [], total: n, offset: n }), wait ? 4000 : 0))),
   agents: () => api.a.agents(), permissions: () => api.a.permissions(), runs: () => api.a.runs(),
-  route: (t) => api.a.route(t), chat: (b, pc) => api.a.chat(b, pc), cancel: (r) => api.a.cancel(r),
+  route: (t) => api.a.route(t), chat: (b, pc) => api.a.chat(b, pc), cancel: (r, pc) => api.a.cancel(r, pc),
+  where: (sid) => (api.mode === "live" ? Live.where(sid) : Promise.resolve({ best: null, pcs: [] })),
   decide: (id, d) => api.a.decide(id, d), answerAsk: (id, b) => (api.mode === "live" ? Live.answerAsk(id, b) : Promise.resolve({ ok: true })),
   vaultList: () => (api.mode === "live" ? Live.vaultList() : Promise.resolve([{ name: "ALPACA_KEY", env: "CBR_SECRET_ALPACA_KEY", label: "Clé Alpaca", by: "Trader", present: true }])),
   ephKeep: (id) => (api.mode === "live" ? Live.ephKeep(id) : Promise.resolve({ ok: true })), ephGet: () => (api.mode === "live" ? Live.ephGet() : Promise.resolve({ minutes: 30 })),
@@ -334,7 +337,7 @@ export const api = {
     exPause: live((paused) => req("POST", "/api/echanges/pause", { body: { paused } })),
     exStop: live((run) => req("POST", `/api/echanges/${run}/stop`, { body: {} })),
     health: live((pc) => req("GET", "/api/health/detail", { pc, fresh: true, timeout: 40000 })),
-    changelog: live((force) => req("GET", "/api/changelog", { q: { force: force ? 1 : undefined }, fresh: true, timeout: 45000 })),
+    changelog: live((force) => req("GET", "/api/changelog", { q: { force: force ? 1 : undefined }, fresh: true, timeout: 30000 })),
     forge: live(() => req("GET", "/api/forge", { fresh: true }).then((d) => d.proposals)),
     forgeIgnore: live((id) => req("POST", `/api/forge/${id}/ignore`, { body: {} })),
   }))((fn) => (...a) => (api.mode === "live" ? fn(...a) : Promise.reject(new Error("Pas disponible en démo.")))),

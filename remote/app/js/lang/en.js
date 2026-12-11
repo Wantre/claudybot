@@ -3262,4 +3262,12 @@ export default {"Appareil photo":"Camera",
 "Ouverture…":"Opening…",
 "Pour cette conversation seulement":"For this conversation only",
 "Point de départ des nouvelles conversations":"Starting point for new conversations",
-"Mode renforcé désactivé pour cette conversation.":"Boosted mode off for this conversation."};
+"Mode renforcé désactivé pour cette conversation.":"Boosted mode off for this conversation.",
+"Maintenant, sans arrêter Claude":"Now, without stopping Claude",
+"Claude le reçoit tout de suite et continue ce qu'il fait":"Claude gets it right away and carries on with what it's doing",
+"Envoyé dans le tour en cours.":"Sent into the current turn.",
+"Changement de PC":"Switching PC",
+"Claude va continuer sur « {} »{}.":"Claude will carry on on “{}”{}.",
+"Ce tour ne peut pas recevoir de message en cours : il partira juste après.":"This turn can't take a message midway: it will go right after.",
+"Claude continue sur {}":"Claude continues on {}",
+"aucun tour en cours ne peut recevoir ce message":"no running turn can take this message"};

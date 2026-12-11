@@ -66,7 +66,18 @@ def install(d, source):
         return "ignorée"
     if not sessions.find_file(sid) and not all(c.isalnum() or c in "-_" for c in sid):
         return "ignorée"
-    cwd = agenthome.agent_cwd(slug, create=True)
+    return _place(d, source, agenthome.agent_cwd(slug, create=True), slug)
+
+def install_at(d, source, cwd, slug=None):
+    """2.30 : une conversation de n'importe quel dossier qui change de PC (Claude y continue) : rangée dans `cwd`, le dossier de ce PC.
+    Même prudence qu'une synchro : une copie ici n'est complétée que si elle est le début exact de l'arrivante, sinon « divergente »."""
+    sid = str(d.get("id") or "")
+    if not sid or not all(c.isalnum() or c in "-_" for c in sid) or not cwd:
+        return "ignorée"
+    return _place(d, source, pathlib.Path(cwd), slug, exact=True)
+
+def _place(d, source, cwd, slug, exact=False):
+    sid = d.get("id")
     new_lines = []
     for l in (d.get("jsonl") or "").splitlines():
         try:
@@ -79,6 +90,31 @@ def install(d, source):
     if not new_lines:
         return "vide"
     f = sessions.find_file(sid)
+    target = sessions.claude_home() / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(cwd)) / f"{sid}.jsonl"
+    if exact and f and f != target:
+        if target.exists():
+            f = target
+        else:   # déjà ici mais rangée dans un autre dossier : on la range là où le tour reprend (ancienne copie sauvegardée), puis on compare
+            bk0 = common.state("convsync", "backup", time.strftime("%Y%m%d-%H%M%S"), f"{sid}.jsonl")
+            bk0.parent.mkdir(parents=True, exist_ok=True); bk0.write_bytes(f.read_bytes())
+            moved = []
+            for l in f.read_text(encoding="utf-8", errors="replace").splitlines():
+                try:
+                    o = json.loads(l)
+                except ValueError:
+                    continue
+                if "cwd" in o:
+                    o["cwd"] = str(cwd)
+                moved.append(json.dumps(o, ensure_ascii=False))
+            target.parent.mkdir(parents=True, exist_ok=True)
+            tmp0 = target.with_name(target.name + ".claudy-tmp"); tmp0.write_text("\n".join(moved) + "\n", encoding="utf-8"); tmp0.replace(target)
+            try:
+                f.unlink()
+            except OSError:
+                pass
+            common.append_jsonl(common.state("changes.jsonl"), {"ts": common.iso(), "action": "convsync-move", "id": sid, "from": str(f), "to": str(target),
+                                "undo": f"recopier {bk0} sur {f}"})
+            f = target
     if f:
         old = f.read_text(encoding="utf-8", errors="replace").splitlines()
         ou, nu = _uuids(old), _uuids(new_lines)
@@ -93,10 +129,11 @@ def install(d, source):
         bk.parent.mkdir(parents=True, exist_ok=True); bk.write_bytes(f.read_bytes())
         dst, what = f, "complétée"
     else:
-        dst = sessions.claude_home() / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(cwd)) / f"{sid}.jsonl"; bk = None; what = "ajoutée"
+        dst = target; bk = None; what = "ajoutée"
     dst.parent.mkdir(parents=True, exist_ok=True)
     tmp = dst.with_name(dst.name + ".claudy-tmp"); tmp.write_text("\n".join(new_lines) + "\n", encoding="utf-8"); tmp.replace(dst)
-    agenthome.link(sid, slug)
+    if slug:
+        agenthome.link(sid, slug)
     rec = {"ts": common.iso(), "id": sid, "slug": slug, "from": source, "result": what, "backup": str(bk) if bk else None}
     common.append_jsonl(common.state("convsync.jsonl"), rec)
     common.append_jsonl(common.state("changes.jsonl"), {**rec, "action": "convsync",
