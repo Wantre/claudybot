@@ -4,6 +4,18 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), ver
 
 ## [Non publié]
 
+## [2.23.0] — 2026-12-11
+Serveur 2.23.0, APK 1.11.0 (inchangé).
+
+### Ajouté
+- **Contrôle du bureau** (Windows) : Réglages › Contrôle du bureau. Vous prêtez une à trois fenêtres, de 5 à 60 minutes, avec votre PIN ; Claude les voit et y clique ou écrit (outils `desktop_*`).
+- Chaque geste est demandé sur le téléphone, sauf si vous choisissez de le laisser faire ; une boîte de dialogue ouverte reste toujours demandée.
+- Vue en direct, journal des gestes, arrêt depuis l'application, par Ctrl+Alt+F12 ou le bandeau sur le PC ; bouger la souris met en pause.
+- Jamais prêtés : navigateurs, terminaux, éditeurs de code, Explorateur, réglages Windows, mots de passe, jeux en plein écran, programmes lancés en administrateur, prise en main à distance, Claude et ClaudyBot.
+
+### Corrigé
+- Un message de réussite qui remplaçait un message d'erreur en gardait la couleur rouge.
+
 ## [2.22.0] — 2026-12-10
 Serveur 2.22.0, APK 1.11.0.
 

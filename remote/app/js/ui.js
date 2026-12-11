@@ -49,7 +49,7 @@ export function toast(text, { kind = "", action, onAction, ms = 2800, id = "" } 
   const host = $("#toasts");
   const leave = (n) => { n.leave = setTimeout(() => { n.classList.remove("in"); setTimeout(() => n.remove(), 300); }, ms); };
   const old = id && host.querySelector(`[data-id="${id}"]`);   // même sujet (progression d'un envoi) : un seul message, mis à jour
-  if (old) { old.firstChild.textContent = text; clearTimeout(old.leave); old.classList.add("in"); leave(old); return; }
+  if (old) { old.firstChild.textContent = text; old.className = `toast in ${kind}`; clearTimeout(old.leave); leave(old); return; }
   const t = el(`<div class="toast ${kind}" role="status"><span></span></div>`);
   t.firstChild.textContent = text;
   if (action) { const b = el(`<button type="button" class="toast-act"></button>`); b.textContent = action; b.onclick = () => { onAction && onAction(); t.remove(); }; t.append(b); }

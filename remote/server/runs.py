@@ -148,7 +148,7 @@ WRITE_TOOLS = ("Edit,Write,MultiEdit,NotebookEdit,Bash,PowerShell,Task,Agent,Sen
                "RemoteTrigger,ScheduleWakeup,EnterWorktree,ExitWorktree,PushNotification,DesignSync,Monitor,Workflow")
 LOOK_ONLY = ("Read", "Glob", "Grep", "LS", "WebSearch", "WebFetch", "ToolSearch", "TodoWrite") + tuple("mcp__cbremote__" + x for x in (
     "agents_list", "agent_history", "agent_ask", "ask_user", "routine_list", "routine_suggest", "pc_list", "pc_read", "skill_search", "skill_read",
-    "geo_search", "geo_route", "trajet", "web_page", "browser_open", "browser_look", "browser_scroll", "browser_back", "browser_close"))   # permis à un tour en lecture seule
+    "geo_search", "geo_route", "trajet", "web_page", "browser_open", "browser_look", "browser_scroll", "browser_back", "browser_close", "desktop_look"))   # permis à un tour en lecture seule
 
 
 def policy_of(agent):

@@ -102,6 +102,7 @@ export async function render(root, { setBar }) {
       ${row("file", "Pages", "Les aperçus que vous avez gardés", icon("chev"), "data-a=cbpg")}
       ${row("layers", "Duel de modèles", "La même question à deux modèles", icon("chev"), "data-a=cbdu")}
       ${row("route", "Échanges entre agents", "Qui a demandé quoi à qui, arrêt et pause", icon("chev"), "data-a=cbex")}
+      ${row("eye", "Contrôle du bureau", "Prêter une fenêtre du PC à Claude, la suivre, l'arrêter", icon("chev"), "data-a=cbbd")}
       ${row("pc", "Santé des PC", "Disque, erreurs, nouveautés de Claude Code", icon("chev"), "data-a=cbhl")}
       ${row("download", "Mises à jour", "Vos PC et l'application, depuis GitHub, avec retour arrière", icon("chev"), "data-a=cbmaj")}
       ${row("refresh", "Entre vos PC", "Mêmes agents et mémoire, sauvegardes chiffrées", icon("chev"), "data-a=cbepc")}
@@ -197,7 +198,7 @@ export async function render(root, { setBar }) {
       const a = b.dataset.a; haptic(6);
       if (a === "devices") { location.hash = "#/appareils"; return; }
       if (a === "limits") { location.hash = "#/limites"; return; }
-      const cbr = { cbwiz: "#/assistant", cbacc: "#/comptes", cbsto: "#/stockage", cbctx: "#/contexte", cbimp: "#/importer", cbsk: "#/skills", cbext: "#/extensions", cbnav: "#/navigateur", cbvox: "#/voix", cbabs: "#/absence", cbpg: "#/pages", cbdu: "#/duel", cbex: "#/echanges", cbhl: "#/sante", cbmaj: "#/maj", cbepc: "#/entre-pc" }[a];
+      const cbr = { cbwiz: "#/assistant", cbacc: "#/comptes", cbsto: "#/stockage", cbctx: "#/contexte", cbimp: "#/importer", cbsk: "#/skills", cbext: "#/extensions", cbnav: "#/navigateur", cbvox: "#/voix", cbabs: "#/absence", cbpg: "#/pages", cbdu: "#/duel", cbex: "#/echanges", cbhl: "#/sante", cbmaj: "#/maj", cbepc: "#/entre-pc", cbbd: "#/bureau" }[a];
       if (cbr) { location.hash = cbr; return; }
       if (a === "logs") { location.hash = "#/journaux"; return; }
       if (a === "permrules") return rulesSheet();

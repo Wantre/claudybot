@@ -12,11 +12,12 @@ from remote.server import sessions, auth, runs, push, engine, logs, tsnet, model
 from remote.server.voice import hub as voicehub  # noqa: E402  (2.19.0)
 from remote.server import updater, biometric, pcsync, safebox, claudy_ext3  # noqa: E402  (2.21.0)
 from remote.server import guest  # noqa: E402  (2.22.0)
+from remote.server import desktop  # noqa: E402  (2.23.0)
 from remote.server import claudy_ext, agenthome, pinsync, convsync, agentlink, modes, devicelink, ephemeral, autostart, richui, taskboard, ghcli, pcapp, scheduler, groups, suggest, connectors, browser, triggers  # noqa: E402  (ClaudyBot: comptes, contexte, stockage, import, assistant, accueil agents)
 
 APP = ROOT / "remote" / "app"          # real UI (designer)
 TESTC = ROOT / "remote" / "testclient"  # minimal test client
-VERSION = "2.22.0"
+VERSION = "2.23.0"
 EFFORTS = ["low", "medium", "high", "xhigh", "max"]
 SENT = {}   # envois récents identifiés par l'app (file hors ligne) -> réponse déjà donnée
 MODELS = [{"id": "auto", "label": "Auto (routeur)"}, {"id": "haiku", "label": "Haiku — rapide"},
@@ -185,6 +186,7 @@ safebox.PEERS, safebox.OPEN = peers, peer_open     # sauvegardes chiffrées croi
 updater.VERSION = VERSION
 updater.RUNNING = lambda: sum(1 for r in runs.RUNS.values() if not r.done)
 updater.NOTIFY = lambda title, body, url: push.notify(title, body, url, kind="agent")
+desktop.NOTIFY = lambda title, body, url: push.notify(title, body, url, kind="agent")   # contrôle du bureau (2.23.0)
 devicelink.PEERS, devicelink.OPEN = peers, peer_open
 push.ME = me_name
 devicelink.H.update(me_name=me_name, pcs_status=pcs_status, read_only=read_only, rcfg=rcfg, version=VERSION)

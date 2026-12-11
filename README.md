@@ -20,18 +20,18 @@
 
 > Projet indépendant, non affilié à Anthropic. « Claude » et « Claude Code » sont des marques d’Anthropic. ClaudyBot pilote l’outil officiel `claude` déjà installé et connecté sur votre PC ; il ne contourne aucune limite. L’interface est en français. Les captures montrent des données d’exemple.
 
-## Nouveau dans la 2.22
+## Nouveau dans la 2.23
 
-Le trombone devient un menu « + », et plusieurs fichiers partent d’un coup.
+Claude peut agir dans un programme de votre PC : vous lui prêtez une fenêtre, et seulement elle.
 
-<table><tr><td width="260" valign="top"><img src="docs/media/tel-ajouter.webp" alt="Menu Ajouter : appareil photo, galerie, fichiers." width="240"></td><td valign="top">
+<table><tr><td width="260" valign="top"><img src="docs/media/tel-bureau.webp" alt="Écran Bureau : choisir la fenêtre à prêter, la durée et les autorisations." width="240"></td><td valign="top">
 <ul>
-<li><b>Appareil photo, galerie, fichiers</b> : Un seul menu « + », dans la conversation comme dans les fichiers. La galerie s’ouvre directement sur vos images.</li>
-<li><b>Dix pièces d’un coup</b> : Photos et documents ensemble, jusqu’à 15 Mo chacun, avec la progression et sans double envoi. Application Android 1.11.</li>
-<li><b>Invité en lecture seule</b> : Montrez une conversation avec un lien à durée limitée (72 h au plus) : les messages, sans les outils ni les fichiers.</li>
-<li><b>Routines sur e-mail</b> : Une routine part quand un message d’un expéditeur ou d’un objet donné arrive. Seuls l’expéditeur et l’objet sont lus.</li>
-<li><b>Carte de la mémoire</b> : Vos souvenirs en points reliés, et une recherche qui pardonne les accents et les pluriels.</li>
-<li><b>Installations npm de Claude Code</b> : Un message sur plusieurs lignes arrive entier : le lanceur Windows .cmd n’est plus traversé.</li>
+<li><b>Vous prêtez, il regarde</b> : Une à trois fenêtres, de 5 à 60 minutes, avec votre PIN. Le reste de l’écran n’est jamais capturé.</li>
+<li><b>Chaque geste demandé</b> : Clic, saisie ou touche : la carte arrive sur le téléphone. Vous pouvez aussi le laisser faire dans ces fenêtres.</li>
+<li><b>Vue en direct</b> : La fenêtre prêtée en image sur votre téléphone, le journal des gestes et un bouton Arrêter.</li>
+<li><b>Arrêt sur le PC</b> : Ctrl+Alt+F12 ou le bandeau rouge. Bouger la souris met le prêt en pause.</li>
+<li><b>Jamais prêtés</b> : Navigateurs, terminaux, éditeurs de code, mots de passe, jeux, prise en main à distance, Claude et ClaudyBot.</li>
+<li><b>Windows</b> : Fonctionne sur les PC Windows. « Tout autoriser » ne s’y applique pas.</li>
 </ul>
 </td></tr></table>
 

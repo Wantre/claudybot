@@ -20,18 +20,18 @@
 
 > Independent project, not affiliated with Anthropic. "Claude" and "Claude Code" are Anthropic trademarks. ClaudyBot drives the official `claude` tool already installed and signed in on your PC; it bypasses no limit. The app’s interface is in French. Screenshots show sample data.
 
-## New in 2.22
+## New in 2.23
 
-The paperclip becomes a “+” menu, and several files go out at once.
+Claude can act inside a program on your PC: you lend it one window, and only that one.
 
-<table><tr><td width="260" valign="top"><img src="docs/media/tel-ajouter.webp" alt="Add menu: camera, gallery, files." width="240"></td><td valign="top">
+<table><tr><td width="260" valign="top"><img src="docs/media/tel-bureau.webp" alt="Desktop screen: pick the window to lend, how long, and what must be asked." width="240"></td><td valign="top">
 <ul>
-<li><b>Camera, gallery, files</b>: One “+” menu, in conversations and in the file browser. The gallery opens straight on your pictures.</li>
-<li><b>Ten items at once</b>: Photos and documents together, up to 15 MB each, with progress and no double send. Android app 1.11.</li>
-<li><b>Read-only guest</b>: Show one conversation with a time-limited link (72 h at most): messages only, no tools, no files.</li>
-<li><b>Routines on e-mail</b>: A routine runs when a message from a given sender or subject arrives. Only sender and subject are read.</li>
-<li><b>Memory map</b>: Your memories as linked dots, and a search that forgives accents and plurals.</li>
-<li><b>npm installs of Claude Code</b>: Multi-line messages arrive whole: the Windows .cmd launcher is no longer used to pass them.</li>
+<li><b>You lend, it looks</b>: One to three windows, for 5 to 60 minutes, with your PIN. The rest of the screen is never captured.</li>
+<li><b>Every gesture asked</b>: Click, typing or key: a card reaches your phone. You may also let it work inside those windows.</li>
+<li><b>Live view</b>: The lent window as a picture on your phone, a log of gestures and a Stop button.</li>
+<li><b>Stop on the PC</b>: Ctrl+Alt+F12 or the red banner. Moving the mouse pauses the loan.</li>
+<li><b>Never lent</b>: Browsers, terminals, code editors, password managers, games, remote-control tools, Claude and ClaudyBot.</li>
+<li><b>Windows</b>: Works on Windows PCs. “Allow everything” does not apply here.</li>
 </ul>
 </td></tr></table>
 

@@ -43,6 +43,22 @@ def get(h, p, q, login, J):
     if p == "/api/safebox":
         from remote.server import safebox
         return J(safebox.status()) or True
+    if p in ("/api/desktop", "/api/desktop/windows", "/api/desktop/frame"):
+        from remote.server import desktop
+        try:
+            if p == "/api/desktop":
+                return J(desktop.public()) or True
+            if p == "/api/desktop/windows":
+                return J({"windows": desktop.windows()}) or True
+            data = desktop.frame(q.get("w"))
+        except (ValueError, OSError) as e:
+            return _bad(J, e)
+        h.send_response(200)
+        for k, v in {"Content-Type": "image/jpeg", "Content-Length": str(len(data)), "Cache-Control": "no-store", **h.cors()}.items():
+            h.send_header(k, v)
+        h.end_headers()
+        h.wfile.write(data)
+        return True
     if p in ("/api/peer/sync/manifest", "/api/peer/sync/file"):
         from remote.server import pcsync
         if not h.proxied_req:
@@ -55,6 +71,29 @@ def get(h, p, q, login, J):
 
 
 def post(h, p, b, login, J):
+    if p.startswith("/api/desktop/"):
+        from remote.server import desktop
+        act = p.rsplit("/", 1)[1]
+        try:
+            if act == "start":   # le PIN est redemandé : un téléphone laissé ouvert ne suffit pas
+                key = f"bureau|{login}|{h.ip()}"
+                if auth.rate_limited(key):
+                    return J({"error": "trop d'essais, réessayez dans 15 min"}, 429) or True
+                if not auth.check_pin(str(b.get("pin") or "")):
+                    auth.note_failure(key)
+                    auth.audit("desktop-pin-fail", login=login, ip=h.ip())
+                    return J({"error": "PIN incorrect"}, 403) or True
+                out = desktop.start(b.get("windows"), b.get("minutes"), b.get("mode"), login)
+            elif act == "stop":
+                out = desktop.stop("arrêté depuis l'application", quiet=True)
+            elif act == "resume":
+                out = desktop.resume()
+            else:
+                return False
+        except (ValueError, TypeError, OSError) as e:
+            return _bad(J, e)
+        auth.audit("desktop-" + act, login=login)
+        return J(out) or True
     if p.startswith("/api/update/"):
         from remote.server import updater
         act = p.rsplit("/", 1)[1]

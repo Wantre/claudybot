@@ -22,6 +22,11 @@ ClaudyBot donne à un appareil le pouvoir de lancer Claude Code (donc des comman
 | 5 | **Origine vérifiée, CORS fermé.** Les flux SSE et toutes les requêtes qui modifient l’état refusent un en-tête `Origin` qui n’est pas le serveur lui-même. Aucun en-tête CORS n’est émis sauf pour une origine listée dans `remote.cors_origins` (vide par défaut). | `remote/server/server.py` (`origin_ok`, `cors`) |
 | 6 | **Secrets jamais renvoyés.** Les secrets (empreinte du PIN, jeton de proxy, clé VAPID privée) vivent dans le coffre du système ; l’API ne renvoie que la clé VAPID **publique**. Les fichiers `.env`, clés et identifiants ne sont jamais servis. | `core/vault.py`, `remote/server/server.py` |
 
+### Contrôle du bureau (2.23)
+Désactivé tant que vous n'avez pas prêté de fenêtre. Le prêt exige le PIN, dure 60 minutes au plus et ne survit pas au redémarrage. Seules les fenêtres choisies sont capturées et touchées ; navigateurs, terminaux, éditeurs, Explorateur, réglages Windows, gestionnaires de mots de passe, jeux en plein écran, programmes élevés, Claude et ClaudyBot sont refusés. « Tout autoriser » et les agents autonomes ne s'y appliquent pas. En mode « sans question », Claude peut tout faire de ce que permet le programme prêté : prêtez seulement ce que vous accepteriez de lui confier. Code : `remote/server/desktop.py`.
+
+*Desktop control: off until you lend a window; needs the PIN, 60 minutes at most. Only the chosen windows are captured and touched; browsers, terminals, editors, password managers, full-screen games, elevated programs, Claude and ClaudyBot are refused. “Allow everything” never applies. In “no question” mode Claude can do whatever the lent program allows.*
+
 ### Autres couches
 - **Identité** : l’en-tête `Tailscale-User-Login` n’est cru que s’il vient de `tailscale serve` en local ; une connexion venant du tailnet est vérifiée par `tailscale whois`. Seules les identités de `remote.allowed_logins` passent ; refus par défaut.
 - **Navigateur local** : sur `127.0.0.1`, sans en-tête Tailscale, sans en-tête de proxy et avec un `Host` local (anti DNS rebinding), l’identité est celle du propriétaire ; le PIN reste exigé. Désactivable : `remote.allow_local: false`.

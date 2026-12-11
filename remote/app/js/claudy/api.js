@@ -143,6 +143,9 @@ export const cb = {
   connectorCatalog: (p) => G("/api/connectors/catalog", p, { timeout: 45000 }),
   connectorDetail: (slug) => G(`/api/connectors/catalog/${encodeURIComponent(slug)}`, {}, { timeout: 45000 }),
   connectorToggle: (name, on) => P("/api/connectors/toggle", { name, on }),
+  desktop: () => G("/api/desktop"),
+  desktopWindows: () => G("/api/desktop/windows"),
+  desktopAct: (act, body) => P(`/api/desktop/${act}`, body),
   browser: () => G("/api/browser"),
   browserAct: (key, action, body) => P(`/api/browser/${encodeURIComponent(key)}`, { ...body, action }, { timeout: 70000 }),
   groups: () => G("/api/groups"),
@@ -184,6 +187,10 @@ const DEMO = {
     if (p === "/api/agents/status") return { status: { "enqueteur": { state: "working", what: "Travaille" }, "web-designer": { state: "waiting", what: "Attend votre réponse" } } };
     if (p === "/api/groups") return { groups: [] };
     if (p === "/api/browser") return { sessions: [], width: 1280, height: 800 };
+    if (p === "/api/desktop") return { supported: true, active: false, hotkey: "Ctrl+Alt+F12" };
+    if (p === "/api/desktop/windows") return { windows: [{ id: 1, app: "notepad", title: "Liste de courses.txt - Bloc-notes", allowed: true, why: "" },
+      { id: 2, app: "winword", title: "Devis boulangerie.docx - Word", allowed: true, why: "" }, { id: 3, app: "mspaint", title: "Affiche.png - Paint", allowed: true, why: "" },
+      { id: 4, app: "msedge", title: "", allowed: false, why: "ce type de programme n'est jamais prêté" }, { id: 5, app: "windowsterminal", title: "", allowed: false, why: "ce type de programme n'est jamais prêté" }] };
     if (p === "/api/connectors") return { connectors: [{ name: "claude.ai Gmail", label: "Gmail", source: "claude.ai", status: "connected", enabled: true, prefix: "mcp__claude_ai_Gmail", icon: "" }], fetched: 1, manage: "https://claude.ai/customize/connectors" };
     if (p === "/api/connectors/catalog") return { items: [{ slug: "notion", title: "Notion", line: "Chercher et mettre à jour vos pages", cats: ["Productivité"], verified: true, icon: "" }], total: 1, catalog: 1, categories: [] };
     if (p === "/api/suggestions") return { suggestions: [] };

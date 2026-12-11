@@ -26,7 +26,9 @@ AUTO_ALLOW = {"mcp__cbremote__browser_look", "mcp__cbremote__browser_scroll", "m
               # skills : la recherche est libre ; installer ou activer demande l'accord de Monsieur (dans skill_op)
               *("mcp__cbremote__skill_" + x for x in ("search", "install", "enable")),
               # cartes et trajets : lecture seule de services publics (OpenStreetMap) — rien à approuver
-              "mcp__cbremote__geo_search", "mcp__cbremote__geo_route", "mcp__cbremote__trajet"}
+              "mcp__cbremote__geo_search", "mcp__cbremote__geo_route", "mcp__cbremote__trajet",
+              # bureau : ces outils posent eux-mêmes la question (ou le prêt de Monsieur la couvre)
+              *("mcp__cbremote__desktop_" + x for x in ("look", "click", "type", "key", "scroll"))}
 ASK_WAIT = 1800       # une question à Monsieur attend 30 min au plus
 SECRET_NAME = re.compile(r"^[A-Z][A-Z0-9_]{1,47}$")
 
@@ -547,6 +549,33 @@ def _auto_pc(tool, body):
         pass
     return False, None
 
+def desktop_op(body, parent):
+    """Outils desktop_* : fenêtres prêtées par Monsieur. « Tout autoriser » ne s'applique jamais ici."""
+    from remote.server import desktop
+    tool = str(body.get("tool") or "")
+    if not desktop.public()["active"]:
+        return desktop.missing()
+    args = {k: body.get(k) for k in ("window", "x", "y", "button", "double", "direction", "text", "key")}
+    try:
+        ask, title, detail, red = desktop.needs_question(tool, args)
+    except (KeyError, TypeError):
+        return {"error": "outil inconnu ou demande incomplète"}
+    who = parent.meta.get("agent") or "Claude"
+    if title and parent.meta.get("policy") == "ask":
+        ask = True
+    if ask:
+        e = _wait_user(parent, "ask", {"question": f"{who} veut {title}", "detail": detail, "red": red, "options": ["Autoriser", "Refuser"], "multi": False, "custom": False})
+        ans = e["answer"] if e["decision"] == "answered" else None
+        if (ans if isinstance(ans, str) else (ans or [""])[0]) != "Autoriser":
+            _log(action=tool, by=who, run=parent.id, allowed=False)
+            return {"error": "Monsieur a refusé (ou n'a pas répondu)." if ans else "Pas de réponse de Monsieur : rien n'a été fait."}
+        desktop.rearm()
+    elif title:
+        runs.emit_up(parent, {"t": "perm_auto", "tool": "mcp__cbremote__" + tool, "input": f"{title} : {detail}"[:300], "why": "fenêtre prêtée, mode libre"})
+    res = desktop.run_tool(tool, args)
+    _log(action=tool, by=who, run=parent.id, allowed=True, ok=not res.get("error"))
+    return res
+
 def browser_op(body, parent):
     """Outils browser_* : le navigateur de l'agent du tour (profil séparé), jamais celui d'un autre."""
     from remote.server import browser
@@ -592,6 +621,8 @@ def handle(body, port):
         return instructions_op(body, parent)
     if act == "browser":
         return browser_op(body, parent)
+    if act == "desktop":
+        return desktop_op(body, parent)
     if act == "geo":
         from remote.server import richui
         try:
