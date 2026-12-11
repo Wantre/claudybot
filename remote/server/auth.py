@@ -28,7 +28,7 @@ def _whois(ip):
         return hit[0], hit[1]
     login = node = None
     try:
-        cp = subprocess.run([__import__("remote.server.tsnet", fromlist=["x"]).tsbin(), "whois", "--json", ip], capture_output=True, text=True, timeout=5,
+        cp = subprocess.run([__import__("remote.server.tsnet", fromlist=["x"]).tsbin(), "whois", "--json", ip], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5,
                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         d = json.loads(cp.stdout)
         login = (d.get("UserProfile") or {}).get("LoginName")

@@ -3291,4 +3291,5 @@ export default {"Appareil photo":"Cámara",
 "GitHub refuse : ce compte n'a pas le droit de gérer ce dépôt":"GitHub se niega: esta cuenta no puede gestionar este repositorio",
 "introuvable sur GitHub":"no se encuentra en GitHub",
 "réponse de GitHub illisible":"respuesta de GitHub ilegible",
-"actif {}":"activo {}"};
+"actif {}":"activo {}",
+"Votre limite d'abonnement Claude est atteinte. Réessayez après sa réinitialisation.":"Ha alcanzado el límite de su suscripción de Claude. Vuelva a intentarlo cuando se restablezca."};

@@ -25,8 +25,8 @@ def _pythonw():
     return str(w if w.exists() else exe)
 
 def _folders():
-    ps = "[Environment]::GetFolderPath('Programs'); [Environment]::GetFolderPath('Desktop')"
-    r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps], capture_output=True, text=True, timeout=20, creationflags=NOWIN)
+    ps = "[Console]::OutputEncoding=[Text.Encoding]::UTF8;[Environment]::GetFolderPath('Programs'); [Environment]::GetFolderPath('Desktop')"
+    r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20, creationflags=NOWIN)
     lines = [l.strip() for l in r.stdout.splitlines()]
     menu = lines[0] if len(lines) > 0 and lines[0] else os.path.join(os.environ.get("APPDATA", ""), "Microsoft", "Windows", "Start Menu", "Programs")
     desk = lines[1] if len(lines) > 1 and lines[1] else os.path.join(os.environ.get("USERPROFILE", ""), "Desktop")

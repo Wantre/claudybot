@@ -507,7 +507,7 @@ def skill_install_url(url, activate=False):
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="cb-skill-"))
     try:
         cmd = ["git", "clone", "--depth", "1", "--quiet"] + (["--branch", branch] if branch else []) + [f"https://github.com/{owner}/{repo}.git", str(tmp / "r")]
-        cp = subprocess.run(cmd, capture_output=True, text=True, timeout=180, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        cp = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         if cp.returncode:
             raise ValueError("téléchargement impossible : " + (cp.stderr or "")[-200:])
         base = (tmp / "r" / sub) if sub else tmp / "r"

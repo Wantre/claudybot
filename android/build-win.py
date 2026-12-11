@@ -9,6 +9,8 @@ PROJ = HERE.parents[1]
 SDK = PROJ / "tools" / "android-sdk"; BT = SDK / "build-tools" / "35.0.0"; JAR = SDK / "platforms" / "android-34" / "android.jar"
 JDK = pathlib.Path(r"C:\Program Files\Java\jdk-21.0.10")
 KS = pathlib.Path(os.environ["LOCALAPPDATA"]) / "ClaudyBot" / "android-keystore" / "claudybot.jks"
+if not KS.is_file():   # cle creee depuis une application empaquetee (MSIX) : Windows la range dans le cache de cette application
+    KS = next(iter(pathlib.Path(os.environ["LOCALAPPDATA"]).glob("Packages/*/LocalCache/Local/ClaudyBot/android-keystore/claudybot.jks")), KS)
 sys.path.insert(0, str(PROJ / "source" / "pack"))
 from core import vault  # noqa: E402
 

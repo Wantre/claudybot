@@ -47,9 +47,11 @@ def _context(session):
     return redact.redact("\n".join(lines[-6:]))[-3000:]
 
 
+LIMIT = "Votre limite d'abonnement Claude est atteinte. Réessayez après sa réinitialisation."
+
+
 def _run(instruction, data, tag, failed):
-    if not budget.allowed():
-        return {"error": "Budget du jour atteint."}
+    # demandé par Monsieur : aucun garde-fou de budget ici (2.28.1). Seule une vraie limite de Claude peut le refuser.
     try:
         cp = subprocess.run([*runner.claude_argv(), "-p", instruction, "--output-format", "json", "--model", "haiku", "--max-turns", "1", "--tools", "",
                              "--strict-mcp-config", "--no-session-persistence"], input=data, capture_output=True, text=True, encoding="utf-8", errors="replace",
@@ -58,7 +60,11 @@ def _run(instruction, data, tag, failed):
         out = json.loads(lines[-1]) if lines else {}
         budget.record(out.get("total_cost_usd") or 0, tag)
         if out.get("is_error"):
-            raise RuntimeError(str(out.get("result") or "erreur")[:120])
+            why = str(out.get("result") or "erreur")
+            if re.search(r"hit your .*limit|usage limit|rate.?limit", why, re.I):
+                logs.log("warn", "limite d'usage Claude atteinte : " + why[:160])
+                return {"error": LIMIT}
+            raise RuntimeError(why[:120])
         return {"result": out.get("result")}
     except subprocess.TimeoutExpired:
         return {"error": "Le modèle n'a pas répondu à temps."}

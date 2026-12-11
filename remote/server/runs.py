@@ -3,7 +3,7 @@ Permissions: claude is started with --permission-prompt-tool mcp__cbremote__appr
 request to this server (/internal/perm, localhost + per-run token) and blocks until the phone answers (or 10 min -> deny)."""
 import collections, json, os, re, secrets, subprocess, sys, threading, time, pathlib
 from core import common, router, runner as core_runner, redact
-from remote.server import logs, models
+from remote.server import logs, models, turncost
 
 RUNS = {}
 PERMS = {}   # perm_id -> {run, tool, input, decision, event}
@@ -33,7 +33,7 @@ class Run:
 def _mcp_config(run, port):
     py = sys.executable
     return json.dumps({"mcpServers": {"cbremote": {"type": "stdio", "command": py,
-        "args": [str(pathlib.Path(__file__).with_name("perm_mcp.py"))],
+        "args": ["-X", "utf8", str(pathlib.Path(__file__).with_name("perm_mcp.py"))],
         "env": {"CBR_URL": f"http://127.0.0.1:{port}/internal/perm", "CBR_RUN": run.id, "CBR_TOKEN": run.token,
                 "CLAUDYBOT_ROOT": str(common.root())}, "alwaysLoad": True}}})
 
@@ -92,6 +92,7 @@ def _norm(run, d):
                 groups.set_session(run.meta["group"], run.session_id)
             except Exception as e:
                 logs.exc("groupe", e)
+        run.meta["model_id"] = d.get("model")
         return [{"t": "init", "session_id": run.session_id, "model": d.get("model")}]
     if t == "rate_limit_event":   # exact usage pushed by the CLI during the turn (same values as /usage)
         try:
@@ -138,7 +139,13 @@ def _norm(run, d):
         lim = bool(d.get("is_error")) and bool(re.search(r"hit your .*limit|usage limit|rate.?limit", res, re.I))
         if d.get("is_error"):
             logs.log("warn" if lim else "error", ("limite d'usage Claude atteinte : " if lim else "tour en erreur : ") + res[:200], run=run.id)
-        return [{"t": "done", "result": d.get("result"), "is_error": d.get("is_error"), "cost": d.get("total_cost_usd"),
+        total, source = d.get("total_cost_usd"), run.meta.get("session_id")
+        spent = None
+        if total is not None:   # le total annoncé est celui de la conversation : on garde la part de ce tour (2.28.1)
+            run.meta["session_cost"] = total
+            spent = round(turncost.turn(total, d.get("usage"), run.meta.get("model_id") or run.meta.get("model"),
+                                        turncost.previous(source), bool(source)), 6)
+        return [{"t": "done", "result": d.get("result"), "is_error": d.get("is_error"), "cost": spent,
                  "secs": round(time.time() - run.started), "error": d.get("result") if d.get("is_error") else None,
                  "session_id": run.session_id, "limit": lim, "turns": d.get("num_turns"), "usage": d.get("usage")}]
     return []
@@ -280,14 +287,16 @@ def start(port, message, cwd, session_id=None, model="auto", effort=None, agent=
                 run.meta["snap_after"] = None
         common.append_jsonl(common.state("remote-runs.jsonl"), {"ts": common.iso(), "run": rid, "session": run.session_id,
                             "model": model, "effort": effort, "agent": agent, "class": rclass, "secs": round(time.time() - run.started),
-                            "rc": rc, "cost": cost, "cancelled": run.meta.get("cancelled", False), "login": login,
+                            "rc": rc, "cost": cost, "session_cost": run.meta.get("session_cost"), "turn": True,
+                            "cancelled": run.meta.get("cancelled", False), "login": login,
                             "account": run.meta.get("account"), "switches": run.meta.get("switches") or None, "limit": bool(last.get("limit")),
                             "cwd": run.meta.get("cwd"), "snap": run.meta.get("snap"), "snap_after": run.meta.get("snap_after"),
                             "tokens": sum((last.get("usage") or {}).get(k) or 0 for k in ("input_tokens", "output_tokens", "cache_creation_input_tokens")),
                             "tools": dict(collections.Counter(str(e.get("name")) for e in run.events if e.get("t") == "tool").most_common(12)), "auto_note": note})
         try:
             from core import budget
-            budget.record(cost, "remote", {"session": run.session_id, "model": model})
+            budget.record(cost, "remote-routine" if login == "routine" else "remote",
+                          {"session": run.session_id, "model": model, "turn": True})
         except Exception:
             pass
         if on_done:

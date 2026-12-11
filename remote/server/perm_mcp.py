@@ -2,6 +2,11 @@
 It forwards the request to the ClaudyBot Remote server and blocks until Monsieur answers on the phone."""
 import json, os, sys, urllib.request, urllib.error
 
+# Claude parle UTF-8. Sous Windows, Python lirait ses tuyaux en cp1252 : chaque accent serait abîmé, et la demande
+# renvoyée à Claude avec l'autorisation serait exécutée telle quelle (commande, fichier écrit, question posée).
+for _flux in (sys.stdin, sys.stdout, sys.stderr):
+    _flux.reconfigure(encoding="utf-8", errors="replace")
+
 def send(msg):
     sys.stdout.write(json.dumps(msg) + "\n"); sys.stdout.flush()
 

@@ -4,6 +4,17 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), ver
 
 ## [Non publié]
 
+## [2.28.1] — 2026-12-11
+Serveur 2.28.1, APK 1.14.1.
+
+### Corrigé
+- **Accents et caractères spéciaux abîmés** (« redÃ©marrÃ© ») dans les notifications, les questions de Claude et les demandes d'accord. Le relais des autorisations lisait Claude avec le mauvais encodage Windows. Plus grave : la demande abîmée était ensuite exécutée telle quelle, donc **une commande ou un fichier écrit depuis ClaudyBot pouvait contenir ces caractères abîmés**. Même correction pour la notification Windows, les crochets, les noms de disques et de dossiers.
+- **« Budget du jour atteint » à tort** : pour une conversation reprise, Claude annonce le coût de toute la conversation, et il était ajouté à chaque message. Chaque message ne compte plus que sa part ; les anciens relevés sont recomptés une fois au démarrage (copie gardée à côté).
+- ✨ (améliorer la demande), la remise au propre des notes et le résumé d'absence ne sont plus bloqués par le garde-fou de budget. Seule une vraie limite de Claude peut les refuser, avec un message clair.
+
+### Changé
+- Le garde-fou de budget ne compte plus que ce qui tourne tout seul (routines, résumés automatiques) : vos propres messages restent affichés dans « Coûts » mais ne coupent plus les routines et n'abaissent plus le modèle « Auto ».
+
 ## [2.28.0] — 2026-12-11
 Serveur 2.28.0, APK 1.14.0. (La 2.27 n'a pas été publiée : son contenu est ici.)
 

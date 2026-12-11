@@ -14,12 +14,13 @@ from remote.server import updater, biometric, pcsync, safebox, claudy_ext3  # no
 from remote.server import guest, newproject  # noqa: E402  (2.22.0, 2.24.0)
 from remote.server import safe  # noqa: E402  (2.28.0 : coffre personnel)
 from remote.server import share  # noqa: E402  (2.28.0 : partage GitHub)
+from remote.server import turncost  # noqa: E402  (2.28.1 : coût par tour)
 from remote.server import desktop  # noqa: E402  (2.23.0)
 from remote.server import claudy_ext, agenthome, pinsync, convsync, agentlink, modes, devicelink, ephemeral, autostart, richui, taskboard, ghcli, pcapp, scheduler, groups, suggest, connectors, browser, triggers  # noqa: E402  (ClaudyBot: comptes, contexte, stockage, import, assistant, accueil agents)
 
 APP = ROOT / "remote" / "app"          # real UI (designer)
 TESTC = ROOT / "remote" / "testclient"  # minimal test client
-VERSION = "2.28.0"
+VERSION = "2.28.1"
 EFFORTS = ["low", "medium", "high", "xhigh", "max"]
 SENT = {}   # envois récents identifiés par l'app (file hors ligne) -> réponse déjà donnée
 MODELS = [{"id": "auto", "label": "Auto (routeur)"}, {"id": "haiku", "label": "Haiku — rapide"},
@@ -1626,6 +1627,10 @@ def main():
         vault.set_secret("REMOTE_QUIT_TOKEN", _s.token_urlsafe(24))
     except BaseException:
         pass
+    try:   # 2.28.1 : anciens coûts recomptés une fois (des totaux de conversation étaient additionnés)
+        turncost.repair()
+    except Exception as e:
+        logs.exc("coûts", e)
     servers = []
     for b in binds:
         try:

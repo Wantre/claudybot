@@ -51,7 +51,7 @@ def read_file(base, rel):
 
 def git_status(cwd):
     try:
-        cp = subprocess.run(["git", "-C", cwd, "status", "--porcelain=v1", "-b"], capture_output=True, text=True, timeout=10,
+        cp = subprocess.run(["git", "-C", cwd, "-c", "core.quotepath=off", "status", "--porcelain=v1", "-b"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10,
                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         if cp.returncode:
             return None

@@ -81,11 +81,12 @@ def _toast(title, body, url):
            f'<text>{x(body)[:240]}</text></binding></visual></toast>')
     ps = ("[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null;"
           "[Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] | Out-Null;"
-          "$x = New-Object Windows.Data.Xml.Dom.XmlDocument; $x.LoadXml([Console]::In.ReadToEnd());"
+          "$x = New-Object Windows.Data.Xml.Dom.XmlDocument;"
+          "$x.LoadXml((New-Object IO.StreamReader([Console]::OpenStandardInput(), [Text.Encoding]::UTF8)).ReadToEnd());"   # accents intacts
           "$app = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\WindowsPowerShell\\v1.0\\powershell.exe';"
           "[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($app).Show([Windows.UI.Notifications.ToastNotification]::new($x))")
     try:
-        subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps], input=xml, capture_output=True, text=True, timeout=20,
+        subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps], input=xml, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20,
                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     except Exception:
         pass
@@ -114,7 +115,7 @@ def _webpush(title, body, url="/"):
         job = {"subscription": s["sub"], "payload": json.dumps({"title": title, "body": body[:180], "url": url}, ensure_ascii=False),
                "vapid": {"publicKey": pub, "privateKey": priv, "subject": subject}}
         try:
-            cp = subprocess.run([node(), str(JS), "send"], input=json.dumps(job), capture_output=True, text=True, timeout=30,
+            cp = subprocess.run([node(), str(JS), "send"], input=json.dumps(job), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30,
                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             r = json.loads(cp.stdout or "{}")
         except Exception:

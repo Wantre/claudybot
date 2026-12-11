@@ -33,7 +33,7 @@ def interactive():
     if os.name != "nt":
         return bool(os.environ.get("DISPLAY"))
     try:
-        cp = subprocess.run(["tasklist", "/FI", "IMAGENAME eq explorer.exe", "/NH"], capture_output=True, text=True, timeout=10, creationflags=NOWIN)
+        cp = subprocess.run(["tasklist", "/FI", "IMAGENAME eq explorer.exe", "/NH"], capture_output=True, text=True, errors="replace", timeout=10, creationflags=NOWIN)
         return "explorer.exe" in cp.stdout.lower()
     except Exception:
         return False
@@ -83,8 +83,8 @@ def launch(target, args=""):
     codespace.check_cmd(t + " " + str(args or ""))
     if not interactive():
         raise RuntimeError("aucune session Windows ouverte sur ce PC : impossible d'afficher une application")
-    ps = f"Start-Process -FilePath '{t.replace(chr(39), chr(39) * 2)}'" + (f" -ArgumentList '{str(args).replace(chr(39), chr(39) * 2)}'" if args else "")
-    cp = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True, timeout=30, creationflags=NOWIN)
+    ps = f"[Console]::OutputEncoding=[Text.Encoding]::UTF8;Start-Process -FilePath '{t.replace(chr(39), chr(39) * 2)}'" + (f" -ArgumentList '{str(args).replace(chr(39), chr(39) * 2)}'" if args else "")
+    cp = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30, creationflags=NOWIN)
     ok = cp.returncode == 0
     _log(action="launch", target=t[:300], args=str(args)[:200], ok=ok)
     return {"ok": ok, "error": None if ok else (cp.stderr or "").strip()[:300]}

@@ -60,7 +60,7 @@ def disks(force=False):
         out = json.loads(os.environ["CLAUDYBOT_TEST_DISKS"])
     elif os.name == "nt":
         try:
-            cp = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", _PS], capture_output=True, text=True,
+            cp = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", "[Console]::OutputEncoding=[Text.Encoding]::UTF8;" + _PS], capture_output=True, text=True, encoding="utf-8", errors="replace",
                                 timeout=30, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             j = json.loads(cp.stdout or "[]")
             out = j if isinstance(j, list) else [j]
