@@ -79,7 +79,6 @@ import java.util.concurrent.*;
  * garde celle qui répond, et liste les serveurs trouvés (via /api/devices du serveur joint).
  */
 public class MainActivity extends Activity {
-    static final String VERSION = "1.14.0";
     static volatile String pendingStart;   // « copilot » ou « note », demandé par la tuile ou un raccourci
     volatile boolean fromOutside;          // la dernière capture a été demandée depuis une autre application
     static volatile MainActivity me;   // la barre d'appel parle à la page
@@ -234,7 +233,7 @@ public class MainActivity extends Activity {
         }
         @JavascriptInterface public String getLog() { return sp.getString("log", "[]"); }
         @JavascriptInterface public void clearLog() { sp.edit().putString("log", "[]").apply(); }
-        @JavascriptInterface public String version() { return VERSION; }
+        @JavascriptInterface public String version() { return appVersion(); }
         // ---- déverrouillage par empreinte (1.10) : réponses dans window.__cbBio({id, signature | error})
         @JavascriptInterface public String bioState() { return Bio.state(MainActivity.this); }
         @JavascriptInterface public String bioCreate() { try { return Bio.create(); } catch (Exception e) { alog("warn", "empreinte : " + e.getClass().getSimpleName()); return ""; } }
@@ -567,6 +566,12 @@ public class MainActivity extends Activity {
                 startActivity(Intent.createChooser(i, safeName(name))); });
         } catch (Exception e) { alog("error", "partage impossible : " + e); ui.post(() -> Toast.makeText(this, "Partage impossible", Toast.LENGTH_SHORT).show()); }
     }
+    /** Le numéro vient du manifeste, seul endroit où il est écrit : l'APK 1.14.1 annonçait encore 1.14.0. */
+    String appVersion() {
+        try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; }
+        catch (PackageManager.NameNotFoundException e) { return ""; }
+    }
+
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b); ttsInit(); me = this;
         sp = getSharedPreferences("cb", MODE_PRIVATE);
@@ -575,7 +580,7 @@ public class MainActivity extends Activity {
         boolean night = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
         if (!night) root.setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
         gate = new LinearLayout(this); gate.setOrientation(LinearLayout.VERTICAL); gate.setBackgroundColor(c(R.color.bg));
-        alog("info", "ClaudyBot " + VERSION + " démarré");
+        alog("info", "ClaudyBot " + appVersion() + " démarré");
         boolean setup = getIntent() != null && "fr.wantre.claudybot.SETUP".equals(getIntent().getAction());
         if (getIntent() != null && "fr.wantre.claudybot.OPEN".equals(getIntent().getAction()) && sp.getString("url", null) != null) {
             openPath(getIntent().getStringExtra("url"));   // ouverture depuis une notification
@@ -829,7 +834,7 @@ public class MainActivity extends Activity {
             col.addView(tg); col.addView(adv);
             TextView lg = text("Copier le journal de l'application", 13, c(R.color.ink2), -1); lg.setPadding(0, dp(14), 0, dp(8));
             lg.setOnClickListener(v -> { new Bridge().copy(sp.getString("log", "[]")); }); col.addView(lg);
-            TextView ver = text("ClaudyBot " + VERSION, 11, c(R.color.ink2), -1); ver.setPadding(0, dp(16), 0, 0); col.addView(ver);
+            TextView ver = text("ClaudyBot " + appVersion(), 11, c(R.color.ink2), -1); ver.setPadding(0, dp(16), 0, 0); col.addView(ver);
         }
     }
     /** Erreur de la page principale : dit quelle adresse a échoué, relance la recherche (repli automatique). */
@@ -859,7 +864,7 @@ public class MainActivity extends Activity {
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true); s.setDomStorageEnabled(true); s.setMediaPlaybackRequiresUserGesture(false);
         s.setAllowFileAccess(false); s.setAllowContentAccess(false); s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-        s.setUserAgentString(s.getUserAgentString() + " ClaudyBotApp/" + VERSION);
+        s.setUserAgentString(s.getUserAgentString() + " ClaudyBotApp/" + appVersion());
         web.addJavascriptInterface(new Bridge(), "CBNative");
         CookieManager cm = CookieManager.getInstance(); cm.setAcceptCookie(true); cm.setAcceptThirdPartyCookies(web, false);
         web.setWebViewClient(new WebViewClient() {

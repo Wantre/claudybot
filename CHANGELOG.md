@@ -4,6 +4,12 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), ver
 
 ## [Non publié]
 
+## [2.28.2] — 2026-12-11
+Serveur 2.28.2, APK 1.14.2.
+
+### Corrigé
+- **Application Android bloquée sur l'ancien numéro** : après l'installation de la 1.14.1, l'écran « Mises à jour » affichait toujours 1.14.0 et reproposait la même mise à jour. L'installation avait réussi, mais le numéro était aussi écrit dans le code de l'application. Il est maintenant lu à un seul endroit.
+
 ## [2.28.1] — 2026-12-11
 Serveur 2.28.1, APK 1.14.1.
 
