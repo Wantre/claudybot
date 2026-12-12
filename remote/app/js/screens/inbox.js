@@ -17,7 +17,7 @@ export async function render(root, { setBar }) {
     const perms = pending.filter((p) => !p.kind || p.kind === "perm"), asks = pending.filter((p) => p.kind === "ask" || p.kind === "secret");
     $("#pend", root).innerHTML = pending.length ? `<div class="sec-head"><h2 class="sec-title">À décider</h2></div><div class="ask-list"></div><ul class="inbox">${perms.map((p) => `<li class="ib perm-mini" data-id="${esc(p.id)}">
       <span class="ib-ic k-perm">${icon("shield")}</span><div class="ib-main"><b>${p.agent ? esc(p.agent) + " · " : ""}${esc(p.tool)}</b><small class="mono">${esc(String(p.input).slice(0, 90))}</small>
-      ${p.red ? `<small class="perm-red">${icon("alert")}${esc(p.red)}</small>` : ""}
+      ${p.red ? `<small class="perm-red">${icon("alert")}${esc(p.red)}</small>` : ""}${p.late ? `<small class="perm-late">${icon("clock")}Claude a continué sans. Si vous acceptez, il le fera.</small>` : ""}
       <div class="row-btns"><button type="button" class="btn small ghost" data-d="deny">Refuser</button>${p.always ? `<button type="button" class="btn small soft" data-d="always" title="${esc(p.always)}">Toujours</button>` : ""}<button type="button" class="btn small primary" data-d="allow">Autoriser</button></div></div></li>`).join("")}</ul>` : "";
     asks.forEach((p) => $("#pend .ask-list", root).append(askCard(p, { compact: true, onDone: () => setTimeout(load, 900) })));
     $$(".perm-mini [data-d]", root).forEach((b) => b.onclick = async () => { const li = b.closest("li"); haptic(12);

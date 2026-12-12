@@ -503,3 +503,68 @@ a.pick { text-decoration: none; color: inherit; }
 .mj-auto span { display: grid; gap: 2px; }
 .mj-auto small { color: var(--ink-2); font-size: 12.5px; }
 .set-select { margin-top: 6px; max-width: 260px; min-height: 40px; padding: 0 12px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--ink) 18%, transparent); background: var(--paper); color: var(--ink); font: 500 14px var(--sans); }
+
+/* ---- 2.31 : agents que Claude lance en parallèle */
+.agx { display: grid; gap: 4px; margin: 8px 0; padding: 4px; border-radius: 16px; background: color-mix(in oklab, var(--card) 80%, var(--paper)); box-shadow: inset 0 0 0 1px var(--line-2, var(--line)); }
+.agx-head { display: flex; align-items: center; gap: 8px; padding: 8px 10px 4px; color: var(--ink-2); font: 600 var(--fs-sm)/1.2 var(--sans); }
+.agx-head[hidden] { display: none; }
+.agx-head svg { width: 16px; height: 16px; flex: none; }
+.agx-head small { margin-inline-start: auto; font-weight: 500; font-size: 12px; color: var(--ink-3); }
+.agx-list { display: grid; gap: 2px; }
+.agc { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 52px; padding: 7px 8px; border: 0; border-radius: 12px; background: none; color: var(--ink); font: inherit; text-align: start; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.agc:hover, .agc:active { background: color-mix(in oklab, var(--ink) 5%, transparent); }
+.agc:focus-visible { outline: 2px solid var(--terra); outline-offset: -2px; }
+.agc-ic { position: relative; display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: 50%; background: var(--paper-2); color: var(--ink-2); }
+.agc-ic svg { width: 17px; height: 17px; }
+.agc-txt { flex: 1; min-width: 0; display: grid; gap: 1px; }
+.agc-txt b { font-weight: 600; font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agc-txt small { color: var(--ink-3); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agc-t { flex: none; font-size: 12px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.agc > svg { width: 15px; height: 15px; flex: none; color: var(--ink-3); }
+.agc[data-state="run"] .agc-ic { color: var(--terra); background: var(--terra-wash, var(--paper-2)); }
+.agc[data-state="run"] .agc-ic::after { content: ""; position: absolute; inset: -2px; border-radius: 50%; border: 2px solid transparent; border-top-color: var(--terra); border-right-color: color-mix(in oklab, var(--terra) 40%, transparent); animation: agc-turn 1.1s linear infinite; }
+.agc[data-state="ok"] .agc-ic { color: var(--ok); background: color-mix(in oklab, var(--ok) 14%, var(--card)); }
+.agc[data-state="err"] .agc-ic { color: var(--err); background: var(--err-soft); }
+@keyframes agc-turn { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) { .agc[data-state="run"] .agc-ic::after { animation: none; border-color: var(--terra); } }
+.agd2 { display: grid; gap: 14px; }
+.agd2-st { margin: 0; color: var(--ink-2); font-size: var(--fs-sm); }
+.agd2-act:empty { display: none; }
+.agd2-steps h3 { margin: 0 0 6px; font: 600 var(--fs-sm)/1.2 var(--sans); color: var(--ink-2); }
+.agd2-steps ol { margin: 0; padding: 0 0 0 12px; list-style: none; border-inline-start: 2px solid var(--line-2, var(--line)); display: grid; gap: 7px; }
+.agd2-steps li { min-width: 0; font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.agd2-steps li b { font-weight: 600; }
+.agd2-steps li .mono { font-size: 12px; color: var(--ink-2); }
+.agd2-steps li.said { color: var(--ink-2); white-space: pre-wrap; }
+.agd2-ask summary { cursor: pointer; min-height: 40px; display: flex; align-items: center; color: var(--ink-2); font-size: var(--fs-sm); }
+.agd2-ask p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-sm); color: var(--ink-2); }
+
+/* ---- 2.31 : pièces jointes des messages en attente */
+.held-pics { display: flex; gap: 3px; flex: none; margin-inline-start: auto; }
+.held-pics i { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; overflow: hidden; background: var(--paper-2); color: var(--ink-2); font: 600 11px/1 var(--sans); }
+.held-pics img, .later-pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.held-pics svg { width: 15px; height: 15px; }
+.later-files { display: grid; gap: 6px; justify-items: start; }
+.later-files .lbl { margin: 0; }
+.later-files ul { display: grid; gap: 4px; width: 100%; margin: 0; padding: 0; list-style: none; }
+.later-files ul:empty { display: none; }
+.later-files li { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.later-file { display: flex; flex: 1; align-items: center; gap: 10px; min-width: 0; min-height: 52px; padding: 4px; border: 0; border-radius: 12px; background: none; color: var(--ink); font: inherit; text-align: start; cursor: pointer; }
+.later-file > span:last-child { min-width: 0; display: grid; }
+.later-file b { font-weight: 600; font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.later-file small { color: var(--ink-3); font-size: 12px; }
+.later-pic { display: grid; place-items: center; flex: none; width: 44px; height: 44px; border-radius: 10px; overflow: hidden; background: var(--paper-2); color: var(--ink-2); }
+.later-pic svg { width: 20px; height: 20px; }
+
+/* ---- 2.31 : autorisation sans réponse à temps */
+.perm.late { opacity: 1; box-shadow: inset 0 0 0 1px var(--line); }
+.perm.late .perm-done { display: flex; align-items: center; gap: 8px; color: var(--ink-2); }
+.perm-late { display: flex; align-items: center; gap: 5px; color: var(--ink-2); }
+.perm-late svg { width: 14px; height: 14px; flex: none; }
+
+/* ---- 2.31 : écran Mises à jour (téléphones, logiciel Windows, conversations en cours) */
+.mj-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; }
+.mj-list li { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; min-width: 0; }
+.mj-list li > span:first-child { overflow-wrap: anywhere; }
+.mj-phones summary { cursor: pointer; padding: 8px 0; }
+.mj-turns { color: var(--ink-2); }

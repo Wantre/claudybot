@@ -223,6 +223,10 @@ def handle(b, port=None, login=None):
         return mkproject(b.get("name"))
     if act == "claude":
         return claude(b.get("message"), b.get("cwd"), port, login, b.get("wait", True))
+    if act == "update-hint":   # 2.31 : un autre PC a vu une nouvelle version : on vérifie nous-mêmes, sur GitHub
+        from remote.server import updater
+        updater.hinted()
+        return {"ok": True}
     if act == "handoff":
         return handoff(b, port or H["port"], login)
     raise ValueError("action inconnue")

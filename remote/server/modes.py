@@ -268,13 +268,27 @@ SUGGEST_PROMPT = ("ROUTINES SUGGÉRÉES : si Monsieur demande quelque chose qui 
                   "réponds d'abord, puis propose une routine avec l'outil mcp__cbremote__routine_suggest (au plus une par réponse, seulement si "
                   "elle est vraiment utile). Il verra une carte Ajouter / Ignorer ; ne crée pas la routine toi-même sans qu'il le demande.")
 
+PARALLEL_PROMPT = ("""AGENTS EN PARALLÈLE : Monsieur autorise d'avance les sous-agents (outil Agent) dans toutes ses conversations, sans qu'il ait à le demander et sans mode particulier. """
+    """Quand une demande se découpe en parties indépendantes (plusieurs recherches, plusieurs dossiers ou fichiers distincts, travail et vérification), lance plusieurs agents en parallèle dans le même message, """
+    """un par partie, avec une consigne complète (l'agent ne voit pas cette conversation) et une description courte en français de ce qu'il fait : Monsieur voit une carte par agent. """
+    """Quatre agents à la fois au plus ; modèle haiku pour chercher et lire, le tien pour réfléchir ou écrire ; jamais deux agents sur les mêmes fichiers. """
+    """Une demande simple ou courte : fais-la toi-même. Pendant qu'ils travaillent, avance sur le reste ; relis leur travail avant de l'affirmer.""")
+
+def parallel_prompt():
+    try:
+        from remote.server import prefs
+        return PARALLEL_PROMPT if prefs.load()["parallel_agents"] == "auto" else ""
+    except Exception:
+        return ""
+
 def append_args(voice=False, profond=False, location=None, mentions=None, extra=None, suggest=False):
     """Une seule consigne ajoutée par tour (fichier), qui réunit affichage riche, recherche, position, mentions, Mode Profond et Mode Appel."""
     import hashlib
     lp = location_prompt(location) if location else ""
     mp = mention_prompt(mentions) if mentions else ""
     extra = [x for x in (extra or []) if x]
-    parts = [RICH_PROMPT, RESEARCH_PROMPT] + ([SUGGEST_PROMPT] if suggest else []) + extra + ([lp] if lp else []) + ([mp] if mp else []) + ([PROTOCOL] if profond else []) + ([VOICE_PROMPT] if voice else [])
+    par = "" if voice or profond else parallel_prompt()   # le Mode Profond a son propre protocole d'agents
+    parts = [RICH_PROMPT, RESEARCH_PROMPT] + ([par] if par else []) + ([SUGGEST_PROMPT] if suggest else []) + extra + ([lp] if lp else []) + ([mp] if mp else []) + ([PROTOCOL] if profond else []) + ([VOICE_PROMPT] if voice else [])
     body = "\n\n".join(parts)
     if lp or mp or extra:
         _prune_append()

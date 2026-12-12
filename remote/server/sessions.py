@@ -1,6 +1,6 @@
 """Read Claude Code sessions from ~/.claude/projects/*/*.jsonl (read-only)."""
 import json, os, pathlib, datetime, re, hashlib, threading, time
-from core import common
+from core import common, redact
 
 _cache = {}
 
@@ -158,6 +158,58 @@ _SHARED_MAX = 20000
 IMG_MIMES = ("image/png", "image/jpeg", "image/gif", "image/webp")
 
 ASK_TOOL = "mcp__cbremote__agent_ask"
+AGENT_TOOLS = ("Agent", "Task")
+
+def _agent_brief(inp):
+    """Consigne d'un agent : souvent longue, gardée lisible (JSON entier) pour la carte du fil."""
+    i = inp if isinstance(inp, dict) else {}
+    return {k: redact.redact(str(i[k]))[:n] for k, n in (("description", 200), ("subagent_type", 80), ("model", 40), ("prompt", 700)) if i.get(k)}
+
+def _tag(txt, name):
+    m = re.search(rf"<{name}>(.*?)</{name}>", txt, re.S)
+    return m.group(1).strip() if m else None
+
+def _agent_end(txt, agents, ts):
+    """2.31 : fin d'un agent en arrière-plan, notée par Claude Code dans le fil (« task-notification »)."""
+    s = (txt or "").lstrip()
+    tid = _tag(s, "tool-use-id") if s.startswith("<task-notification>") else None
+    if not tid or tid not in agents:
+        return None
+    num = lambda n: int(_tag(s, n)) if (_tag(s, n) or "").isdigit() else None
+    return {"role": "tool", "kind": "agent_end", "for": tid, "status": _tag(s, "status") or "completed", "text": redact.redact((_tag(s, "result") or _tag(s, "summary") or ""))[:6000],
+            "tools": num("tool_uses"), "tokens": num("subagent_tokens"), "ms": num("duration_ms"), "ts": ts}
+
+def agent_detail(session_id, tool_id, limit=200):
+    """Étapes d'un agent, lues dans son propre journal (<session>/subagents/agent-….jsonl)."""
+    f = find_file(session_id)
+    if not f or not re.fullmatch(r"[A-Za-z0-9_-]{6,80}", tool_id or ""):
+        return None
+    for meta in (f.with_suffix("") / "subagents").glob("agent-*.meta.json"):
+        try:
+            m = json.loads(meta.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if m.get("toolUseId") != tool_id:
+            continue
+        log, steps, prompt = meta.with_name(meta.name.replace(".meta.json", ".jsonl")), [], ""
+        for raw in log.read_text(encoding="utf-8", errors="replace").splitlines() if log.is_file() else []:
+            try:
+                d = json.loads(raw)
+            except ValueError:
+                continue
+            c = (d.get("message") or {}).get("content")
+            if d.get("type") == "user" and not prompt and not d.get("isMeta"):
+                prompt = c if isinstance(c, str) else _text_of(c)
+            for b in c if d.get("type") == "assistant" and isinstance(c, list) else []:
+                if b.get("type") == "tool_use":
+                    i = b.get("input") if isinstance(b.get("input"), dict) else {}
+                    v = next((i[k] for k in ("description", "command", "file_path", "pattern", "query", "url", "path") if isinstance(i.get(k), str) and i[k].strip()), "")
+                    steps.append({"tool": b.get("name"), "text": redact.redact(v.strip().split("\n")[0])[:200]})
+                elif b.get("type") == "text" and (b.get("text") or "").strip():
+                    steps.append({"tool": None, "text": redact.redact(b["text"].strip())[:1500]})
+        return {"name": m.get("agentType"), "desc": m.get("description"), "finished": bool(m.get("finished")), "stopped": bool(m.get("stoppedByUser")),
+                "prompt": redact.redact(prompt)[:4000], "steps": steps[-limit:], "total": len(steps)}
+    return None
 
 _REMINDER = re.compile(r"<system-reminder>.*?</system-reminder>", re.S)
 _INTERNAL = ("<task-notification>", "<local-command-", "<ci-monitor-event>", "<side-sessions-event>", "Caveat: The messages below")
@@ -178,12 +230,15 @@ def _remember(shared, path):
     if isinstance(path, str) and path and os.path.isabs(path) and len(shared) < _SHARED_MAX:
         shared.add(os.path.normcase(os.path.abspath(path)))
 
-def _parse_line(d, off, items, shared, asks=None, timg=None):
+def _parse_line(d, off, items, shared, asks=None, timg=None, agents=None):
     t = d.get("type")
     if t == "attachment" and not d.get("isSidechain"):   # 2.30 : message envoyé pendant le travail de Claude (« queued_command »)
         a = d.get("attachment") or {}
         if a.get("type") == "queued_command":
             p = a.get("prompt")
+            end = _agent_end(p if isinstance(p, str) else _text_of(p), agents or (), d.get("timestamp"))
+            if end:
+                items.append(end)
             txt = user_text(p if isinstance(p, str) else "".join(x.get("text", "") for x in p or [] if isinstance(x, dict) and x.get("type") == "text"))
             if txt.strip():
                 items.append({"role": "user", "kind": "text", "text": txt, "ts": d.get("timestamp"), "mid": True})
@@ -197,6 +252,9 @@ def _parse_line(d, off, items, shared, asks=None, timg=None):
     c = (d.get("message") or {}).get("content")
     if isinstance(c, str):
         if t == "user":
+            end = _agent_end(c, agents or (), ts)
+            if end:
+                items.append(end)
             c = user_text(c)
         if c.strip():
             items.append({"role": t, "kind": "text", "text": c, "ts": ts})
@@ -219,9 +277,11 @@ def _parse_line(d, off, items, shared, asks=None, timg=None):
             items.append({"role": "assistant", "kind": "thinking", "text": b["thinking"][:6000], "ts": ts})
         elif bt == "tool_use":
             inp = b.get("input") or {}
-            it = {"role": "assistant", "kind": "tool", "tool": b.get("name"), "text": json.dumps(inp, ensure_ascii=False)[:1500], "ts": ts}
+            it = {"role": "assistant", "kind": "tool", "tool": b.get("name"), "text": json.dumps(_agent_brief(inp) if b.get("name") in AGENT_TOOLS else inp, ensure_ascii=False)[:1500], "ts": ts}
             if b.get("id"):
                 it["id"] = b["id"]
+            if agents is not None and b.get("name") in AGENT_TOOLS and b.get("id"):
+                agents.add(b["id"])
             if b.get("name") in FILE_TOOLS and isinstance(inp, dict):
                 _remember(shared, inp.get("file_path") or inp.get("notebook_path"))
             if b.get("name") in SHARE_TOOLS and isinstance(inp, dict):   # fichiers que Claude a envoyés à Monsieur : affichés en pièces jointes
@@ -244,6 +304,11 @@ def _parse_line(d, off, items, shared, asks=None, timg=None):
                 except (ValueError, AttributeError):
                     pass
             it = {"role": "tool", "kind": "tool_result", "text": (txt or "")[:1500], "ts": ts}
+            if agents is not None and b.get("tool_use_id") in agents:   # agent : lancé en arrière-plan, ou attendu et déjà rendu
+                r = d.get("toolUseResult") if isinstance(d.get("toolUseResult"), dict) else {}
+                it["agent"] = "launched" if r.get("isAsync") or (txt or "").startswith("Async agent launched") else "failed" if b.get("is_error") else "done"
+                if it["agent"] != "launched":
+                    it.update(text=redact.redact(txt or "")[:6000], ms=r.get("totalDurationMs"), tools=r.get("totalToolUseCount"), tokens=r.get("totalTokens"))
             if b.get("tool_use_id"):
                 it["for"] = b["tool_use_id"]
             if isinstance(rc, list):   # images renvoyées à Claude (lecture d'une image, capture d'écran) : exactement celles qu'il a analysées
@@ -258,7 +323,7 @@ def _parse_line(d, off, items, shared, asks=None, timg=None):
 def _load(f):
     st = f.stat(); k = str(f); e = _hist.get(k)
     if not e or st.st_size < e["pos"]:
-        e = {"pos": 0, "items": [], "shared": set(), "asks": set(), "timg": {}}
+        e = {"pos": 0, "items": [], "shared": set(), "asks": set(), "timg": {}, "agents": set()}
     if st.st_size > e["pos"]:
         with open(f, "rb") as h:
             h.seek(e["pos"]); data = h.read()
@@ -269,7 +334,7 @@ def _load(f):
                 if raw.strip():
                     try:
                         d = json.loads(raw.decode("utf-8", "replace"))
-                        _parse_line(d, off, e["items"], e["shared"], e["asks"], e["timg"])
+                        _parse_line(d, off, e["items"], e["shared"], e["asks"], e["timg"], e["agents"])
                         mdl = (d.get("message") or {}).get("model") if d.get("type") == "assistant" and not d.get("isSidechain") else None
                         if mdl and mdl.startswith("claude-"):
                             e["model"] = mdl   # modèle de la dernière réponse

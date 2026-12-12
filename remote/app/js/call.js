@@ -235,7 +235,7 @@ export function startCall(ctx) {
       let txt = "";
       const close = api.stream(r.run, (ev) => {
         if (ev.t === "text") txt += (txt ? " " : "") + ev.text;
-        if (ev.t === "done") { close && close(); say(spoken(txt || ev.result || "") || phrase("none")); }
+        if (ev.t === "done" || ev.t === "idle") { close && close(); say(spoken(txt || ev.result || "") || phrase("none")); }
         if (ev.t === "error") { close && close(); say(phrase("failed")); }
       });
     } catch (e) { say(phrase("failed")); toast(e.message || "erreur", { kind: "err" }); }
@@ -255,7 +255,7 @@ export function startCall(ctx) {
       case "ask_done": if (S.ask?.id === ev.id) { S.ask = null; pushBar(); } break;
       case "limits": if (ev.status === "rejected") say(phrase("limit")); break;
       case "error": say(phrase("error")); break;
-      case "done":
+      case "idle": case "done":   // « idle » : Claude a répondu, ses agents continuent
         S.working = false;
         if (ev.is_error && ev.error) say(phrase("turnError"));
         if (S.queue.length) { const q = S.queue.splice(0).join("\n"); paintQueue(); setTimeout(() => go(q), 200); }

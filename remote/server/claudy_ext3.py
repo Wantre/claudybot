@@ -102,8 +102,8 @@ def get(h, p, q, login, J):
         from remote.server import artifacts
         return J(_all_artifacts(h, q, login, artifacts.listing(q.get("session")))) or True
     if p == "/api/update":
-        from remote.server import updater
-        return J(updater.status()) or True
+        from remote.server import phones, updater
+        return J({**updater.status(), "program": updater.program(), "phones": phones.listing()}) or True
     if p == "/api/update/apk":
         from remote.server import updater
         try:

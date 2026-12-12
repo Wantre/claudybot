@@ -3,7 +3,7 @@ Permissions: claude is started with --permission-prompt-tool mcp__cbremote__appr
 request to this server (/internal/perm, localhost + per-run token) and blocks until the phone answers (or 10 min -> deny)."""
 import collections, json, os, re, secrets, subprocess, sys, threading, time, pathlib
 from core import common, router, runner as core_runner, redact
-from remote.server import logs, models, turncost
+from remote.server import late, logs, models, turncost
 
 RUNS = {}
 PERMS = {}   # perm_id -> {run, tool, input, decision, event}
@@ -17,6 +17,8 @@ class Run:
         # 2.30 : entrée continue (stream-json) : un message peut entrer dans le tour sans l'arrêter
         self.live, self.accepting, self.live_lock = False, False, threading.Lock()
         self.first_text, self.first_pending, self.queued, self.held = "", False, [], None
+        # 2.31 : agents et consoles en arrière-plan. `idle` : Claude a répondu, mais des agents travaillent encore : le tour reste ouvert
+        self.bg, self.agents, self.idle, self.idle_at, self.usage = [], {}, False, 0, {}
         self.token = secrets.token_urlsafe(24)
         self.started = time.time()
         self.message = (meta.get("message") or "")[:4000]
@@ -89,9 +91,79 @@ def build_cmd(run, port, message, session_id=None, model=None, effort=None, agen
         logs.exc("connecteurs", e)
     return cmd
 
+# ---- 2.31 : agents en parallèle. Depuis Claude Code 2.1.198 ils tournent en arrière-plan : Claude peut finir de répondre avant eux, puis
+# reprendre tout seul quand l'un d'eux rend son travail. Le tour reste donc ouvert tant qu'il en reste un.
+BG_AGENT = ("local_agent", "remote_agent", "local_workflow", "workflow")
+SHELL_HOLD = 30 * 60   # console laissée en arrière-plan (serveur de développement…) : le tour l'attend une demi-heure, puis la ferme
+BG_SETTLE = 8          # plus rien en arrière-plan et Claude ne reprend pas : le tour se termine
+
+def _bg_public(run):
+    return [{"id": x.get("task_id"), "agent": x.get("task_type") in BG_AGENT, "type": x.get("subagent_type") or x.get("task_type"),
+             "desc": redact.redact(str(x.get("description") or ""))[:160], "since": x.get("start_time")} for x in run.bg][:30]
+
+def _agent_input(name, inp):
+    """Une ligne courte pour dire ce que fait l'agent (commande, fichier, recherche)."""
+    inp = inp if isinstance(inp, dict) else {}
+    v = next((inp[k] for k in ("description", "command", "file_path", "pattern", "query", "url", "path", "prompt") if isinstance(inp.get(k), str) and inp[k].strip()), "")
+    return redact.redact(v.strip().splitlines()[0])[:200] if v.strip() else ""
+
+def _sub_events(run, d, parent):
+    """Ce que fait un agent : rangé sous sa carte, jamais mêlé au fil de Claude."""
+    out = []
+    for b in (d.get("message") or {}).get("content") or []:
+        if not isinstance(b, dict):
+            continue
+        if b.get("type") == "tool_use":
+            out.append({"t": "agent_step", "id": parent, "tool": b.get("name"), "text": _agent_input(b.get("name"), b.get("input"))})
+        elif b.get("type") == "text" and d.get("type") == "assistant" and b.get("text", "").strip():
+            out.append({"t": "agent_step", "id": parent, "tool": None, "text": redact.redact(b["text"].strip())[:1500]})
+    return out
+
+def _task_event(run, d):
+    sub = d.get("subtype")
+    if sub == "background_tasks_changed":
+        run.bg = [x for x in d.get("tasks") or [] if isinstance(x, dict) and not x.get("owned_by_subagent")]
+        return [{"t": "bg", "tasks": _bg_public(run)}]
+    tid, agent = d.get("tool_use_id"), d.get("task_type") in BG_AGENT or d.get("tool_use_id") in run.agents
+    if not tid or not agent:
+        return []
+    if sub == "task_started":
+        run.agents[tid] = {"task": d.get("task_id"), "desc": d.get("description"), "started": time.time()}
+        return [{"t": "agent_start", "id": tid, "task": d.get("task_id"), "name": d.get("subagent_type") or "agent", "desc": redact.redact(str(d.get("description") or ""))[:200],
+                 "prompt": redact.redact(str(d.get("prompt") or ""))[:4000], "depth": d.get("spawn_depth") or 1, "at": round(time.time() * 1000)}]
+    u = d.get("usage") or {}
+    if sub == "task_progress":
+        return [{"t": "agent_progress", "id": tid, "tools": u.get("tool_uses"), "tokens": u.get("total_tokens"), "ms": u.get("duration_ms")}]
+    if sub == "task_notification":
+        return [{"t": "agent_end", "id": tid, "status": d.get("status") or "completed", "result": redact.redact(str(d.get("summary") or ""))[:6000],
+                 "tools": u.get("tool_uses"), "tokens": u.get("total_tokens"), "ms": u.get("duration_ms")}]
+    return []
+
+def agent_stop(run, task):
+    """Arrête un seul agent ; Claude et les autres continuent."""
+    if not can_inject(run) or not re.fullmatch(r"[A-Za-z0-9_-]{4,64}", str(task or "")):
+        return False
+    with run.live_lock:
+        try:
+            run.proc.stdin.write(json.dumps({"type": "control_request", "request_id": secrets.token_hex(6),
+                                             "request": {"subtype": "stop_task", "task_id": task}}) + "\n")
+            run.proc.stdin.flush()
+        except (OSError, ValueError):
+            return False
+    return True
+
 def _norm(run, d):
     t = d.get("type")
+    if t in ("assistant", "user") and d.get("parent_tool_use_id"):
+        return _sub_events(run, d, d["parent_tool_use_id"])
+    if t == "stream_event" and d.get("parent_tool_use_id"):
+        return []
+    if t == "system" and (str(d.get("subtype")).startswith("task_") or d.get("subtype") == "background_tasks_changed"):
+        return _task_event(run, d)
+    if t == "system" and d.get("subtype") == "init" and run.meta.get("inited") == d.get("session_id"):
+        return []   # Claude reprend après un agent ou un message : même conversation, rien à annoncer
     if t == "system" and d.get("subtype") == "init":
+        run.meta["inited"] = d.get("session_id")
         run.session_id = d.get("session_id") or run.session_id
         try:
             from remote.server import connectors
@@ -148,6 +220,10 @@ def _norm(run, d):
                 if n:   # image renvoyée à Claude : l'app la demande à la conversation (sessions.image_bytes, « tool:<id>.<n> »)
                     ev["imgs"] = min(n, 8)
                 out.append(ev)
+                if b.get("tool_use_id") in run.agents and not (txt or "").startswith("Async agent launched"):   # agent attendu par Claude : son travail est rendu ici
+                    a = run.agents[b["tool_use_id"]]
+                    out.append({"t": "agent_end", "id": b["tool_use_id"], "status": "failed" if b.get("is_error") else "completed",
+                                "result": redact.redact(txt or "")[:6000], "ms": round((time.time() - a["started"]) * 1000)})
         return out
     if t == "result":
         run.session_id = d.get("session_id") or run.session_id
@@ -159,7 +235,10 @@ def _norm(run, d):
         spent = None
         if total is not None:   # le total annoncé est celui de la conversation : on garde la part de ce tour (2.28.1)
             run.meta["session_cost"] = total
-            spent = round(turncost.turn(total, d.get("usage"), run.meta.get("model_id") or run.meta.get("model"),
+            for k, v in (d.get("usage") or {}).items():   # plusieurs fins dans un même tour (agents, message en cours de route) : jetons additionnés
+                if isinstance(v, (int, float)) and not isinstance(v, bool):
+                    run.usage[k] = run.usage.get(k, 0) + v
+            spent = round(turncost.turn(total, run.usage, run.meta.get("model_id") or run.meta.get("model"),
                                         turncost.previous(source), bool(source)), 6)
         return [{"t": "done", "result": d.get("result"), "is_error": d.get("is_error"), "cost": spent,
                  "secs": round(time.time() - run.started), "error": d.get("result") if d.get("is_error") else None,
@@ -218,6 +297,52 @@ def _handoff(run):
     except Exception as e:
         logs.exc("changement d'appareil", e)
 
+def _idle(run, ev):
+    """Claude a répondu mais des agents (ou une console) travaillent encore : fin gardée, entrée ouverte. Appelé avec run.live_lock."""
+    run.held, run.idle, run.idle_at = ev, True, time.time()
+
+ON_IDLE = None   # branché par server.py : prévenir que Claude a répondu alors que des agents continuent
+
+def idle(run):
+    return bool(run and run.idle and not run.done)
+
+def _busy(run):
+    """Claude a repris (un agent a rendu son travail, ou Monsieur a écrit)."""
+    with run.live_lock:
+        if not run.idle:
+            return
+        run.idle = False
+    run.emit({"t": "busy"})
+
+def _idle_watch(run):
+    quiet = None
+    while not run.done and run.idle:
+        time.sleep(0.5)
+        agents, shells = [x for x in run.bg if x.get("task_type") in BG_AGENT], [x for x in run.bg if x.get("task_type") not in BG_AGENT]
+        if agents:
+            quiet = None
+            continue
+        if not shells:
+            quiet = quiet or time.time()
+            if time.time() - quiet < BG_SETTLE:
+                continue
+        elif time.time() - run.idle_at < SHELL_HOLD:
+            quiet = None
+            continue
+        with run.live_lock:
+            if not run.idle or run.queued or run.held is None:
+                return
+            ev, run.held, run.idle = run.held, None, False
+        for x in shells:
+            agent_stop(run, x.get("task_id"))
+        _finish_held(run, ev)
+        return
+
+def _finish_held(run, ev):
+    """La fin gardée part, par le même chemin qu'une fin ordinaire (compte, passage sur un autre PC), puis l'entrée se ferme."""
+    run.meta["late_done"] = ev
+    _close_stdin(run)
+
 def _live_done(run, ev):
     """Fin d'un tour. Si un message envoyé en cours de route n'a pas encore été lu, Claude va en faire un autre tour tout de suite :
     on garde cette fin et on attend la suivante (au plus HOLD_SECS). Sinon on ferme l'entrée et la fin part."""
@@ -226,7 +351,18 @@ def _live_done(run, ev):
             run.held = ev
             threading.Timer(HOLD_SECS, _release_held, (run, ev)).start()
             return None
-        run.held = None
+        if run.bg:
+            _idle(run, ev)
+        else:
+            run.held = None
+    if run.idle:
+        run.emit({"t": "idle", "tasks": _bg_public(run), "result": ev.get("result")})
+        if ON_IDLE and not run.meta.get("idle_told"):
+            run.meta["idle_told"] = True
+            threading.Thread(target=ON_IDLE, args=(run, ev.get("result") or ""), daemon=True).start()
+        threading.Thread(target=_idle_watch, args=(run,), daemon=True).start()
+        threading.Thread(target=_queue_tick, daemon=True).start()   # un message « après ce tour » part maintenant, dans ce même tour
+        return None
     _close_stdin(run)
     return ev
 
@@ -234,15 +370,28 @@ def _release_held(run, ev):
     with run.live_lock:
         if run.held is not ev or run.done:
             return
-        run.held, run.queued = None, []
+        run.queued = []
+        if run.bg:   # des agents travaillent encore : le tour reste ouvert
+            _idle(run, ev)
+        else:
+            run.held = None
+    if run.idle:
+        run.emit({"t": "idle", "tasks": _bg_public(run), "result": ev.get("result")})
+        return _idle_watch(run)
     logs.log("warn", "message envoyé en cours de route : Claude ne l'a pas relu à temps, le tour se termine", run=run.id)
-    run.emit(ev)
-    _close_stdin(run)
+    _finish_held(run, ev)
+
+def _queue_tick():
+    try:
+        from remote.server import resume
+        resume.tick()
+    except Exception as e:
+        logs.exc("messages en attente", e)
 
 def can_inject(run):
     return bool(run and run.live and run.accepting and not run.done and run.proc is not None and run.proc.poll() is None)
 
-def inject(run, text):
+def inject(run, text, files=None):
     """Fait entrer `text` dans le tour en cours, sans l'arrêter. Faux si ce tour ne peut plus (ou ne sait pas) recevoir de message."""
     text = (text or "").strip()
     if not text:
@@ -255,7 +404,8 @@ def inject(run, text):
         except (OSError, ValueError):
             return False
         run.queued.append(text)
-    run.emit({"t": "injected", "text": text[:4000]})
+    run.emit({"t": "injected", "text": (text.split("\n\nPièces jointes envoyées depuis le téléphone")[0] if files and not text.startswith("Pièces jointes envoyées") else "" if files else text)[:4000],
+              **({"files": files} if files else {})})
     return True
 
 # aussi les outils qui agissent sans demander : planifications, envois, sous-agents, worktrees
@@ -310,7 +460,8 @@ def start(port, message, cwd, session_id=None, model="auto", effort=None, agent=
         cmd = build_cmd(run, port, msg, sid, model, None if boost_args else effort, agent, frk, add_dirs, mode, extra, live)
         # Outils chargés à la demande (ENABLE_TOOL_SEARCH) : avec les connecteurs claude.ai (des centaines d'outils), tout charger
         # d'emblée coûtait des centaines de milliers de jetons par message. Les outils de ClaudyBot restent toujours visibles (alwaysLoad).
-        env = dict(os.environ, CLAUDYBOT_ROOT=str(common.root()), CLAUDYBOT_REMOTE="1", ENABLE_TOOL_SEARCH="true")
+        env = dict(os.environ, CLAUDYBOT_ROOT=str(common.root()), CLAUDYBOT_REMOTE="1", ENABLE_TOOL_SEARCH="true",
+                   CLAUDE_CODE_FORWARD_SUBAGENT_TEXT="1", CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=str(60 * 60 * 1000))   # agents : suivis en direct, jamais coupés à 10 min
         try:   # secrets des connecteurs MCP (coffre) référencés par ${CBR_MCP_...}
             from remote.server import extensions, agentlink
             env.update(extensions.secret_env()); env.update(agentlink.secret_env())
@@ -363,6 +514,8 @@ def start(port, message, cwd, session_id=None, model="auto", effort=None, agent=
                 if run.live and d.get("type") == "user" and d.get("isReplay"):   # Claude vient de lire un message de l'entrée
                     _replayed(run, d)
                     continue
+                if run.idle and not d.get("parent_tool_use_id") and (d.get("type") in ("assistant", "stream_event") or d.get("subtype") == "init"):
+                    _busy(run)
                 for ev in _norm(run, d):
                     if ev["t"] == "done" and run.live:
                         ev = _live_done(run, ev)
@@ -375,6 +528,14 @@ def start(port, message, cwd, session_id=None, model="auto", effort=None, agent=
                         _handoff(run)
                     run.emit(ev)
             rc = run.proc.wait()
+            late = run.meta.pop("late_done", None)
+            if late and not held:   # fin gardée pendant que des agents travaillaient
+                if account:
+                    held = late
+                else:
+                    if run.meta.get("handoff") and not late.get("is_error"):
+                        _handoff(run)
+                    run.emit(late); got_done = True
             if not held:
                 break
             if not held.get("limit") or run.meta.get("cancelled"):
@@ -420,7 +581,8 @@ def start(port, message, cwd, session_id=None, model="auto", effort=None, agent=
                             "cancelled": run.meta.get("cancelled", False), "login": login,
                             "account": run.meta.get("account"), "switches": run.meta.get("switches") or None, "limit": bool(last.get("limit")),
                             "cwd": run.meta.get("cwd"), "snap": run.meta.get("snap"), "snap_after": run.meta.get("snap_after"),
-                            "tokens": sum((last.get("usage") or {}).get(k) or 0 for k in ("input_tokens", "output_tokens", "cache_creation_input_tokens")),
+                            "agents": len(run.agents) or None,
+                            "tokens": sum((run.usage or last.get("usage") or {}).get(k) or 0 for k in ("input_tokens", "output_tokens", "cache_creation_input_tokens")),
                             "tools": dict(collections.Counter(str(e.get("name")) for e in run.events if e.get("t") == "tool").most_common(12)), "auto_note": note})
         try:
             from core import budget
@@ -434,7 +596,7 @@ def start(port, message, cwd, session_id=None, model="auto", effort=None, agent=
             except Exception:
                 pass
         try:   # messages en attente (2.28) : envoyer le suivant, mettre en pause, ou attendre le quota
-            if not run.meta.get("side"):
+            if not run.meta.get("side") and not run.meta.get("suspended"):
                 from remote.server import resume
                 resume.on_turn_end(rid, run.session_id, not last.get("is_error"), bool(last.get("limit")), bool(run.meta.get("cancelled")),
                                    run.meta.get("chat_body"), any(e.get("t") == "tool" for e in run.events), seen=lambda: run.meta.__setitem__("queue_seen", True))
@@ -449,6 +611,27 @@ def start(port, message, cwd, session_id=None, model="auto", effort=None, agent=
     threading.Thread(target=reader, daemon=True).start()
     return run
 
+def suspend_all():
+    """« Installer maintenant » : les tours en cours sont mis de côté ; ils reprennent tout seuls après le redémarrage (file d'attente du PC)."""
+    from remote.server import resume
+    n = 0
+    for run in list(RUNS.values()):
+        if run.done or run.meta.get("side"):
+            continue
+        run.meta["suspended"] = True
+        body, sid = run.meta.get("chat_body"), run.session_id
+        cancel(run.id)
+        if body is None or not sid:
+            continue   # routine : elle repassera à son heure
+        again = {k: v for k, v in body.items() if k != "attachments"}
+        try:
+            resume.add_message(dict(again, session_id=sid, message=resume.AFTER_UPDATE), "at", (resume._now() + resume.dt.timedelta(seconds=2)).isoformat(),
+                               title="Reprise après la mise à jour", login=body.get("_login"), note="mise à jour")
+            n += 1
+        except ValueError as e:
+            logs.log("warn", f"reprise après mise à jour impossible : {e}")
+    return n
+
 def cancel(rid):
     run = RUNS.get(rid)
     if not run or not run.proc or run.done:
@@ -461,7 +644,9 @@ def cancel(rid):
         run.proc.kill()
     return True
 
-def perm_request(rid, token, tool, tool_input, timeout=600):
+PERM_WAIT = int(os.environ.get("CBR_PERM_WAIT") or 300)   # 2.31 : ensuite Claude continue le reste, la demande reste ouverte (late.py)
+
+def perm_request(rid, token, tool, tool_input, timeout=None):
     run = RUNS.get(rid)
     if not run or not secrets.compare_digest(run.token, token or ""):
         return {"behavior": "deny", "message": "run inconnu"}
@@ -479,7 +664,9 @@ def perm_request(rid, token, tool, tool_input, timeout=600):
             return {"behavior": "allow", "updatedInput": tool_input}
     from . import permrules
     try:
-        auto, why = permrules.auto_decision(tool, tool_input, run.meta.get("cwd"), run.meta.get("policy"))
+        auto, why = permrules.auto_decision(tool, tool_input, run.meta.get("cwd"), run.meta.get("policy"), bool(run.meta.get("external")))
+        if not auto and late.granted(run, tool, tool_input):
+            return _late_allow(run, tool, tool_input)
     except Exception as e:   # jamais d'autorisation automatique sur une erreur : on demande
         auto, why = False, None
         common.append_jsonl(common.state("errors.jsonl"), {"ts": common.iso(), "where": "permrules", "error": repr(e)[:300]})
@@ -517,13 +704,29 @@ def perm_request(rid, token, tool, tool_input, timeout=600):
             push.notify("Autorisation demandée", f"{run.meta.get('agent') or 'Claude'} · {tool} : {text}", f"/#/chat/{run.session_id or ''}", kind="perm", perm=quick)
     except Exception:
         pass
-    p["event"].wait(timeout)
+    p["event"].wait(wait_secs(run) if timeout is None else timeout)
+    if p["decision"] is None and tool not in permrules.NEVER_AUTO:   # ratée : elle reste à décider, Claude avance sans elle
+        x = late.add(run, tool, tool_input, shown, why)
+        if x:
+            p["decision"] = "late"
+            emit_up(run, {"t": "perm_done", "id": pid, "decision": "late", "late": x["id"]})
+            return {"behavior": "deny", "message": late.WAIT_TEXT}
     dec = p["decision"] or "deny"
     # « Toujours » reste « Toujours » à l'écran (la carte, et la relecture du fil), même si l'action passe comme « allow »
     emit_up(run, {"t": "perm_done", "id": pid, "decision": "always" if dec == "allow" and p.get("always_set") else dec})
     if dec == "allow":
         return {"behavior": "allow", "updatedInput": tool_input}
     return {"behavior": "deny", "message": "Refusé par Monsieur depuis le téléphone." if p["decision"] else "Pas de réponse (délai dépassé)."}
+
+def wait_secs(run):
+    """Combien de temps Claude attend une autorisation avant de continuer sans elle."""
+    return 1 if run.meta.get("nowait") else PERM_WAIT
+
+def _late_allow(run, tool, tool_input):
+    emit_up(run, {"t": "perm_auto", "tool": tool, "input": json.dumps(tool_input, ensure_ascii=False)[:300], "why": "accord donné après coup"})
+    from . import auth
+    auth.audit("permission-auto", run=run.id, tool=tool, why="accord tardif", login=run.meta.get("login"))
+    return {"behavior": "allow", "updatedInput": tool_input}
 
 def plain_action(tool, inp):
     """(action en clair, vrai si elle est montrée en entier) pour la notification."""
@@ -539,6 +742,8 @@ def plain_action(tool, inp):
 
 
 def perm_decide(pid, decision, login=None):
+    if late.is_late(pid):
+        return late.decide(pid, decision, login)
     p = PERMS.get(pid)
     if not p or p.get("kind") in ("ask", "secret") or p["decision"] is not None or decision not in ("allow", "deny", "always"):
         return False
@@ -573,4 +778,4 @@ def pending():
         if p.get("kind") in ("ask", "secret"):
             d.update(p["input"])
         out.append(d)
-    return out
+    return out + late.pending()

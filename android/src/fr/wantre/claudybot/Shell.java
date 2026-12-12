@@ -28,11 +28,46 @@ final class Shell {
     private volatile boolean serve, copying;
     private volatile String csp = "";
 
-    Shell(Context c) { root = new File(c.getFilesDir(), "shell"); }
+    private final Context ctx;
+
+    Shell(Context c) { ctx = c.getApplicationContext(); root = new File(c.getFilesDir(), "shell"); }
 
     private File dir(String base) { return new File(root, base.replaceAll("[^a-zA-Z0-9]", "_")); }
 
-    boolean has(String base) { return base != null && new File(dir(base), "shell.json").isFile(); }
+    boolean has(String base) { return base != null && (new File(dir(base), "shell.json").isFile() || seed(base)); }
+
+    /**
+     * 2.31 : l'APK contient l'application (assets/shell.zip, même version que l'APK). Quand le téléphone n'a encore rien gardé pour ce PC,
+     * on part de cette copie : l'application s'ouvre sans PC, puis se met à jour toute seule si le PC annonce une autre version.
+     */
+    private synchronized boolean seed(String base) {
+        File dest = dir(base), tmp = new File(root, "seed-tmp");
+        if (new File(dest, "shell.json").isFile()) return true;
+        delete(tmp);
+        try (InputStream raw = ctx.getAssets().open("shell.zip"); java.util.zip.ZipInputStream z = new java.util.zip.ZipInputStream(raw)) {
+            File top = tmp.getCanonicalFile();
+            java.util.zip.ZipEntry e;
+            long total = 0;
+            while ((e = z.getNextEntry()) != null) {
+                if (e.isDirectory()) continue;
+                File f = new File(top, e.getName()).getCanonicalFile();
+                if (!f.getPath().startsWith(top.getPath() + File.separator)) throw new Exception("chemin refusé");
+                f.getParentFile().mkdirs();
+                try (OutputStream out = new FileOutputStream(f)) {
+                    byte[] b = new byte[16384];
+                    int n;
+                    while ((n = z.read(b)) > 0) { total += n; if (total > 40000000) throw new Exception("copie trop grosse"); out.write(b, 0, n); }
+                }
+            }
+            if (!new File(tmp, "shell.json").isFile() || !new File(tmp, "files/index.html").isFile()) throw new Exception("copie incomplète");
+            root.mkdirs();
+            delete(dest);
+            return tmp.renameTo(dest);
+        } catch (Exception e) {
+            delete(tmp);
+            return false;
+        }
+    }
 
     private JSONObject manifest(String base) {
         try (InputStream in = new FileInputStream(new File(dir(base), "shell.json"))) {
@@ -53,6 +88,7 @@ final class Shell {
 
     /** Au chargement d'une page : le PC a-t-il la même version que la copie ? (appelé hors du fil d'affichage) */
     private void decide(String base) {
+        if (!new File(dir(base), "shell.json").isFile()) seed(base);
         JSONObject m = manifest(base);
         String mine = m == null ? "" : m.optString("v");
         csp = m == null ? "" : m.optString("csp");

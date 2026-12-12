@@ -8,6 +8,7 @@ from remote.server import logs, quota
 
 UTC = dt.timezone.utc
 DEFAULT = "La limite est réinitialisée : reprends ta tâche là où elle s'est arrêtée."
+AFTER_UPDATE = "ClaudyBot vient de se mettre à jour et a redémarré : reprends exactement là où tu t'étais arrêté."
 OPEN = ("waiting", "paused", "failed")       # pas encore parti : modifiable
 WHEN = ("turn", "at", "quota")
 MAX_OPEN, MAX_TRIES = 50, 8
@@ -17,6 +18,8 @@ BUSY = None             # fourni par server.py : (session) -> un tour est déjà
 STATE = None            # fourni par server.py : (tour) -> "running" | "done" | None (inconnu : le PC a redémarré)
 BLOCKED = None          # fourni par server.py : (élément) -> date de retour du quota, ou None
 NOTIFY = None           # fourni par server.py : (titre, texte, session)
+IDLE = None             # fourni par server.py : (tour) -> Claude a répondu, seuls des agents en arrière-plan travaillent encore (2.31)
+HOLD = None             # fourni par server.py : () -> vrai si ClaudyBot redémarre pour se mettre à jour : rien ne part avant (2.31)
 INJECT = None           # fourni par server.py : (élément) -> identifiant du tour où le message est entré, ou None (2.30)
 _lock = threading.RLock()
 
@@ -65,8 +68,29 @@ def _quota_at(known=None):
 def public(x):
     keys = ("id", "kind", "session", "when", "at", "status", "note", "title", "message", "created", "run", "error")
     out = {k: x.get(k) for k in keys}
-    out["files"] = len((x.get("body") or {}).get("attachments") or [])
+    out["attachments"] = _attached(x)
+    out["files"] = len(out["attachments"])
     return out
+
+
+def _attached(x):
+    """Pièces jointes du message en attente : nom et identifiant, pour les montrer et les modifier (2.31)."""
+    from remote.server import engine
+    got = []
+    for a in (x.get("body") or {}).get("attachments") or []:
+        f = engine.upload_path(a)
+        got.append({"id": a, "name": f.name if f else "fichier effacé", "size": f.stat().st_size if f else None, "missing": not f})
+    return got
+
+
+def _files_of(ids):
+    from remote.server import engine
+    if not isinstance(ids, list) or len(ids) > 20:
+        raise ValueError("pièces jointes invalides")
+    for a in ids:
+        if not isinstance(a, str) or not engine.upload_path(a):
+            raise ValueError("pièce jointe introuvable : ajoutez-la de nouveau")
+    return list(dict.fromkeys(ids))
 
 
 def listing(session=None):
@@ -138,7 +162,8 @@ def _find(items, iid):
     return it
 
 
-def action(iid, what, message=None, when=None, at=None):
+def action(iid, what, message=None, when=None, at=None, files=None):
+    files = None if files is None or what != "edit" else _files_of(files)
     with _lock:
         items = _load()
         it = _find(items, iid)
@@ -147,6 +172,10 @@ def action(iid, what, message=None, when=None, at=None):
         elif what == "now":
             it.update(status="waiting", when="at", at=_iso(_now()), after=None, note=None, error=None, force=True)
         elif what == "edit":
+            if files is not None:
+                if it.get("kind", "message") != "message":
+                    raise ValueError("cette reprise ne prend pas de pièce jointe")
+                it.setdefault("body", {})["attachments"] = files
             if message is not None:
                 message = str(message).strip()[:180_000]
                 if not message and not (it.get("body") or {}).get("attachments"):
@@ -245,6 +274,8 @@ def _due(x, items, now):
     if x["when"] in ("at", "quota", None):
         return (quota.when(x.get("at")) or now) <= now
     state = STATE(x["after"]) if x.get("after") and STATE else "done"
+    if state == "idle":
+        state = "done"
     if x.get("after") and state is None:
         x.update(status="paused", note="le PC a redémarré pendant la réponse", after=None)
         return False
@@ -257,6 +288,13 @@ def tick(now=None):
     started = []
     with _lock:
         items = _load()
+        if HOLD and any(x["status"] == "waiting" for x in items) and HOLD():
+            freed = [x for x in items if x["status"] == "waiting" and x.get("after") and (not STATE or STATE(x["after"]) == "done")]
+            for x in freed:   # le tour attendu est fini : après le redémarrage, plus rien ne retient ce message
+                x["after"] = None
+            if freed:
+                _save(items)
+            return started
         dirty, ahead = False, set()     # conversations où un message plus ancien attend encore son tour
         for it in sorted(items, key=lambda x: x.get("created") or ""):
             if it["status"] != "waiting":
@@ -271,7 +309,22 @@ def tick(now=None):
                 continue
             if it.get("when") in ("turn", "quota"):
                 ahead.add(sid)
-            if not due or not STARTER or (sid and BUSY and BUSY(sid)):
+            if not due or not STARTER:
+                continue
+            live = BUSY(sid) if sid and BUSY else None
+            if live and IDLE and IDLE(live) and INJECT and it.get("kind") == "message":
+                # 2.31 : Claude a fini de répondre, seuls ses agents travaillent encore : le message entre dans ce tour
+                try:
+                    rid = INJECT(dict(it))
+                except Exception as e:
+                    rid = None
+                    logs.exc("message en attente (pendant le travail des agents)", e)
+                if rid:
+                    it.update(status="started", sent=common.iso(), run=rid, note=None, injected=True)
+                    started.append(it["id"])
+                    dirty = True
+                continue
+            if live:
                 continue
             until = BLOCKED(it) if BLOCKED and not it.get("force") else None
             if until:

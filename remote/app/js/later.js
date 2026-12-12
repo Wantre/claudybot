@@ -4,6 +4,13 @@ import { api } from "./api.js";
 import { locale } from "./i18n.js";
 import { $, $$, el, esc, sheet, toast, haptic } from "./ui.js";
 import { icon } from "./icons.js";
+import { item as media, openViewer, kindOf, KIND_ICON, fmtSize } from "./media.js";
+
+const b64 = (f) => new Promise((ok, ko) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1] || ""); r.onerror = () => ko(r.error); r.readAsDataURL(f); });
+const nFiles = (n) => `${n} pièce${n > 1 ? "s" : ""} jointe${n > 1 ? "s" : ""}`;
+/** 2.31 : pièces jointes d'un message en attente, prêtes pour l'aperçu. */
+const filesOf = (x) => (Array.isArray(x.attachments) ? x.attachments : []).map((f) => ({ ...media({ upload: f.id, name: f.name, size: f.size }), id: f.id, missing: f.missing }));
+const picHTML = (f) => (f.kind === "image" && !f.missing ? `<img src="${esc(f.url)}" alt="" loading="lazy" decoding="async">` : icon(f.missing ? "alert" : KIND_ICON[kindOf(f.name)] || "file"));
 
 export const dayHour = (iso) => new Date(iso).toLocaleString(locale(), { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 export const isOpen = (x) => x.status === "waiting" || x.status === "paused" || x.status === "failed";
@@ -75,7 +82,8 @@ export function editSheet(item, { onChange, running = false }) {
   const body = el(`<form class="form later-edit">
     <label class="lbl" for="later-text">Message</label>
     <textarea id="later-text" class="input" rows="5" ${resume ? "readonly" : ""}></textarea>
-    ${item.files ? `<p class="note"><span>${item.files} pièce(s) jointe(s) partiront avec ce message.</span></p>` : ""}
+    ${resume ? "" : `<div class="later-files"><p class="lbl">Pièces jointes</p><ul></ul>
+      <button type="button" class="btn small ghost" data-add>${icon("clip")}Ajouter un fichier</button><input type="file" multiple hidden tabindex="-1"></div>`}
     <label class="lbl" for="later-mode">Envoi</label>
     <select id="later-mode" class="input">
       <option value="">${esc(whenText(item))}</option>
@@ -90,6 +98,30 @@ export function editSheet(item, { onChange, running = false }) {
   time.value = local(item.at && new Date(item.at) > new Date() ? new Date(item.at) : new Date(Date.now() + 3600e3));
   mode.onchange = () => { time.hidden = mode.value !== "at"; };
   const sh = sheet({ title: "Message en attente", sub: item.title || "", body });
+  let files = filesOf(item), sending = 0;
+  const had = files.map((f) => f.id).join();
+  const ul = $(".later-files ul", body), pick = $(".later-files input", body), add = $("[data-add]", body), save = $("[type=submit]", body);
+  const paintFiles = () => {
+    if (!ul) return;
+    ul.innerHTML = files.map((f, i) => `<li><button type="button" class="later-file" data-v="${i}" ${f.missing ? "disabled" : ""} aria-label="Ouvrir ${esc(f.name)}"><span class="later-pic">${picHTML(f)}</span><span><b>${esc(f.name)}</b><small>${esc(f.missing ? "Fichier effacé du PC" : fmtSize(f.size))}</small></span></button>
+      <button type="button" class="icon-btn" data-x="${i}" aria-label="Retirer ${esc(f.name)}">${icon("x")}</button></li>`).join("");
+    $$("[data-v]", ul).forEach((b) => (b.onclick = () => openViewer(files.filter((f) => !f.missing), files.filter((f) => !f.missing).indexOf(files[+b.dataset.v]))));
+    $$("[data-x]", ul).forEach((b) => (b.onclick = () => { files.splice(+b.dataset.x, 1); haptic(6); paintFiles(); add.focus(); }));
+    save.disabled = !!sending; add.disabled = !!sending;
+  };
+  if (ul) {
+    add.onclick = () => pick.click();
+    pick.onchange = async () => {
+      const got = [...pick.files]; pick.value = ""; sending++; paintFiles();
+      for (const f of got) {
+        if (f.size > 15 * 1048576) { toast(`${f.name} : 15 Mo au plus.`, { kind: "err" }); continue; }
+        try { const r = await api.upload(f.name, await b64(f)); if (!r?.id) throw new Error("refusé par le serveur"); files.push({ ...media({ upload: r.id, name: r.name || f.name, size: r.size }), id: r.id }); }
+        catch (e) { toast(`${f.name} : ${e.message}`, { kind: "err" }); }
+      }
+      sending--; paintFiles();
+    };
+    paintFiles();
+  }
   const act = async (b, done) => {
     try { const r = await api.queueAct(item.id, b); sh.close(); haptic(8); toast(typeof done === "function" ? done(r) : done); onChange?.(r.items); }
     catch (e) { toast(e.message, { kind: "err" }); onChange?.(); }
@@ -97,22 +129,29 @@ export function editSheet(item, { onChange, running = false }) {
   body.onsubmit = (e) => {
     e.preventDefault();
     const b = { action: "edit", message: resume ? undefined : text.value };
+    if (!resume && files.map((f) => f.id).join() !== had) b.attachments = files.map((f) => f.id);
     if (mode.value) { b.when = mode.value; if (mode.value === "at") b.at = new Date(time.value).toISOString(); }
     act(b, "Message modifié.");
   };
-  $("[data-a=now]", body).onclick = () => act({ action: "now" }, sentText);
+  $("[data-a=now]", body).onclick = async () => {   // ce qui vient d'être retiré ou ajouté part aussi
+    if (!resume && (files.map((f) => f.id).join() !== had || text.value !== (item.message || ""))) {
+      try { await api.queueAct(item.id, { action: "edit", message: text.value, attachments: files.map((f) => f.id) }); } catch (e) { toast(e.message, { kind: "err" }); return; }
+    }
+    act({ action: "now" }, sentText);
+  };
   $("[data-a=cancel]", body).onclick = () => act({ action: "cancel" }, "Message supprimé.");
 }
 
 /** Une ligne de la file, au-dessus du champ de saisie. */
 export function queueRow(item, { onChange, running }) {
+  const pics = filesOf(item);
   const row = el(`<div class="held-msg" data-id="${esc(item.id)}" data-status="${esc(item.status)}">
-    <button type="button" class="held-open">${icon(item.status === "waiting" ? "clock" : "alert")}<span><small></small><span></span></span></button>
+    <button type="button" class="held-open">${icon(item.status === "waiting" ? "clock" : "alert")}<span><small></small><span></span></span>${pics.length ? `<span class="held-pics" aria-hidden="true">${pics.slice(0, 3).map((f) => `<i>${picHTML(f)}</i>`).join("")}${pics.length > 3 ? `<i>+${pics.length - 3}</i>` : ""}</span>` : ""}</button>
     ${item.status !== "waiting" ? `<button type="button" class="btn small ghost" data-a="now">Envoyer</button>` : item.when === "turn" && running() ? `<button type="button" class="btn small ghost" data-a="now">Maintenant</button>` : ""}
     <button type="button" class="icon-btn" data-a="cancel" aria-label="Supprimer ce message en attente">${icon("x")}</button></div>`);
   $(".held-open small", row).textContent = whenText(item);
-  $(".held-open span span", row).textContent = item.message || "Pièce jointe";
-  $(".held-open", row).setAttribute("aria-label", `Modifier le message en attente : ${(item.message || "").slice(0, 80)}`);
+  $(".held-open span span", row).textContent = item.message || (pics.length === 1 ? pics[0].name : nFiles(pics.length));
+  $(".held-open", row).setAttribute("aria-label", `Modifier le message en attente : ${[(item.message || "").slice(0, 80), pics.length ? nFiles(pics.length) : ""].filter(Boolean).join(", ")}`);
   $(".held-open", row).onclick = () => editSheet(item, { onChange, running: running() });
   $$("[data-a]", row).forEach((b) => (b.onclick = async () => {
     b.disabled = true; haptic(8);

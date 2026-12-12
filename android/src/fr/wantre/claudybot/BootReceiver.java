@@ -12,6 +12,10 @@ public class BootReceiver extends BroadcastReceiver {
         String a = i.getAction();
         if (!Intent.ACTION_BOOT_COMPLETED.equals(a) && !"android.intent.action.MY_PACKAGE_REPLACED".equals(a)) return;
         SharedPreferences sp = c.getSharedPreferences("cb", Context.MODE_PRIVATE);
+        if ("android.intent.action.MY_PACKAGE_REPLACED".equals(a) && sp.getBoolean("install_notify", false)) {   // mise à jour faite depuis l'application : le dire
+            sp.edit().remove("install_notify").remove("install_wait").apply();
+            WatchService.show(c, "ClaudyBot est à jour", "Touchez pour ouvrir la nouvelle version.", "/", 4);
+        }
         if (sp.getBoolean("watch", false)) {
             try { c.startForegroundService(new Intent(c, WatchService.class)); } catch (Exception e) { /* refusé par le système */ }
         }

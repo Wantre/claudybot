@@ -142,6 +142,9 @@ export const Live = {
   route: (text) => req("GET", "/api/route", { q: { text } }),    // {class, model, effort, ...}
   chat: (b, pc) => req("POST", "/api/chat", { body: b, timeout: 30000, pc }), // {run, model, effort}
   cancel: (run, pc) => req("POST", `/api/runs/${run}/cancel`, { body: {}, pc }),
+  agentStop: (run, task) => req("POST", `/api/runs/${run}/agent-stop`, { body: { task } }),
+  agentDetail: (sid, id) => req("GET", `/api/sessions/${encodeURIComponent(sid)}/agents/${encodeURIComponent(id)}`),
+  prefs: (b) => (b ? req("POST", "/api/prefs", { body: b }) : req("GET", "/api/prefs")),
   /** 2.30 : sur quel PC est cette conversation (là où elle tourne, sinon la plus récente) : {best, pcs:[{pc, has, running, updated}]} */
   where: (session) => req("GET", "/api/where", { q: { session }, pc: null, timeout: 3000 }),
   decide: (id, decision) => req("POST", `/api/permissions/${id}`, { body: { decision } }),
@@ -205,7 +208,7 @@ export const Live = {
   pcStatus: () => req("GET", "/api/pcs").then((d) => Object.fromEntries(d.pcs.map((p) => [p.name, p.online ? { online: true, latency: p.latency, runs: p.runs } : { online: false }]))),
   changePin: (old, pin) => req("POST", "/api/pin", { body: { old, new: pin } }),
   /** Pièce jointe binaire ou image : base64 → {id, name, size}. */
-  upload: (name, b64) => req("POST", "/api/upload", { body: { name, data: b64 }, timeout: 120000 }),
+  upload: (name, b64, pc) => req("POST", "/api/upload", { body: { name, data: b64 }, timeout: 120000, pc }),
   files: ({ project, cwd, path, fresh } = {}) => req("GET", "/api/files", { q: { project, cwd, path }, fresh }),
   office: (q) => req("GET", "/api/office", { q, fresh: true }),
   costs: (days) => req("GET", "/api/costs", { q: { days }, fresh: true, timeout: 60000 }),
@@ -413,7 +416,7 @@ export const api = {
   pcappAct: (a) => (api.mode === "live" ? Live.pcappAct(a) : Promise.resolve(null)),
   memory: () => api.a.memory(), saveMemory: (m) => api.a.saveMemory(m), deleteMemory: (id) => api.a.deleteMemory(id),
   changePin: (old, pin) => (api.mode === "live" ? Live.changePin(old, pin) : Promise.resolve({ ok: true })),
-  upload: (name, b64) => (api.mode === "live" ? Live.upload(name, b64) : Promise.resolve({ id: "demo" + Date.now().toString(16), name, size: b64.length * 0.75 })),
+  upload: (name, b64, pc) => (api.mode === "live" ? Live.upload(name, b64, pc) : Promise.resolve({ id: "demo" + Date.now().toString(16), name, size: b64.length * 0.75 })),
   // Boîte de notifications : en live, journal local des événements vus par ce téléphone (fins de tour, permissions).
   inbox: () => (api.mode === "live" ? Promise.resolve(localInbox()) : Mock.inbox()),
   addInbox(item) { if (api.mode !== "live") return; const l = localInbox(); if (l.some((x) => x.id === item.id)) return;
@@ -426,6 +429,9 @@ export const api = {
   queue: () => (api.mode === "live" ? Live.queue() : Promise.resolve({ items: [] })),
   uploadReplace: (id, data) => (api.mode === "live" ? Live.uploadReplace(id, data) : Promise.resolve({})),
   queueAdd: (b) => (api.mode === "live" ? Live.queueAdd(b) : Promise.reject(new Error("démo"))),
+  agentStop: (r, t) => (api.mode === "live" ? Live.agentStop(r, t) : Promise.resolve({ ok: false })),
+  agentDetail: (s, i) => (api.mode === "live" ? Live.agentDetail(s, i) : Promise.resolve({ steps: [] })),
+  prefs: (b) => (api.mode === "live" ? Live.prefs(b) : Promise.resolve({ parallel_agents: "auto", ...(b || {}) })),
   queueAct: (i, b) => (api.mode === "live" ? Live.queueAct(i, b) : Promise.resolve({ items: [] })),
   resumes: () => (api.mode === "live" ? Live.resumes() : Promise.resolve({ items: [] })),
   resumeAdd: (b) => (api.mode === "live" ? Live.resumeAdd(b) : Promise.reject(new Error("démo"))),

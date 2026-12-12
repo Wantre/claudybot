@@ -13,7 +13,7 @@ import { showLock } from "./lock.js";
 import { bioState, bioId, bioEnable, bioDisable } from "../bio.js";
 import { showOnboarding } from "./onboarding.js";
 
-export const VERSION = "2.30.0";   // version de l'interface (= cache du service worker)
+export const VERSION = "2.31.0";   // version de l'interface (= cache du service worker)
 const b64u = (s) => { const p = "=".repeat((4 - (s.length % 4)) % 4); const r = atob((s + p).replace(/-/g, "+").replace(/_/g, "/")); return Uint8Array.from([...r].map((c) => c.charCodeAt(0))); };
 
 async function pushSub() { try { const reg = await navigator.serviceWorker?.getRegistration(); return await reg?.pushManager?.getSubscription(); } catch { return null; } }
@@ -57,14 +57,28 @@ export async function render(root, { setBar }) {
   const pushOn = !!(await pushSub()) || (api.mode === "demo" && "Notification" in window && Notification.permission === "granted");
   const nat = window.CBNative && typeof window.CBNative.setWatch === "function" ? window.CBNative : null;   // APK 1.4+
   let ns = await api.notifyGet().catch(() => null), as = await api.autostartGet().catch(() => null);
-  let perm = await api.permSettings().catch(() => null);
+  let perm = await api.permSettings().catch(() => null), prefs = await api.prefs().catch(() => null);
   let gh = await api.ghStatus(false).catch(() => null), pc = await api.pcapp().catch(() => null);   // 2.14.0
   const permCard = () => {
     if (!perm) return "";
     const n = perm.rules.length;
     return `<h2 class="group">Autorisations</h2><div class="set-card">
       ${toggleRow("shield", "Tout autoriser sans demander", perm.auto_all ? "Activé, y compris les commandes sur vos PC et les envois par vos connecteurs. Restent demandés : liste rouge, achats et suppressions dans le navigateur, skills pris sur internet." : "Claude et les agents agissent sans vous demander, y compris sur vos PC. Restent demandés : redémarrage, arrêt de programmes protégés, push, droits admin, dossiers protégés, achats et suppressions dans le navigateur, skills pris sur internet.", "permAuto", !!perm.auto_all)}
+      ${toggleRow("bolt", "Auto admin", perm.auto_admin ? `Activé sur ${esc(state.me?.pc || "ce PC")} : la liste rouge passe aussi sans vous demander (commandes sensibles, push, droits admin, redémarrage). Tout est noté dans les journaux.` : "Même la liste rouge passe sans vous demander. Votre code PIN est requis pour l'activer.", "permAdmin", !!perm.auto_admin)}
       ${row("check", "Toujours autorisé", n ? `${n} règle${n > 1 ? "s" : ""} · touchez pour voir ou retirer` : "Aucune règle : touchez « Toujours » sur une demande", icon("chev"), "data-a=permrules")}</div>`;
+  };
+  // 2.31 : « Auto admin » : expliqué en clair, puis le code PIN ; l'arrêter ne demande rien
+  const adminSheet = () => {
+    const body = el(`<form class="form"><p>Claude et vos agents font tout sans vous demander, y compris ce qui est d'habitude sur la liste rouge : commandes sensibles, arrêt de programmes, push GitHub, droits admin, redémarrage, skills pris sur internet.</p>
+      <p class="note"><span>Restent à vous : les dossiers protégés, les achats et suppressions dans le navigateur, les fenêtres que vous prêtez, et les routines déclenchées par un e-mail ou un webhook. Si vous ne répondez pas, Claude continue le reste.</span></p>
+      <label class="lbl" for="aa-pin">Code PIN</label><input id="aa-pin" class="input mono" type="password" inputmode="numeric" autocomplete="current-password" required autofocus>
+      <button class="btn primary block" type="submit">Activer Auto admin</button></form>`);
+    const sh = sheet({ title: "Auto admin", sub: state.me?.pc || "", body, onClose: () => paint() });
+    body.onsubmit = async (e) => {
+      e.preventDefault(); const b = $("[type=submit]", body); b.disabled = true;
+      try { perm = await api.setPermSettings({ auto_admin: true, pin: $("#aa-pin", body).value }); haptic([8, 30, 8]); toast("Auto admin est activé."); sh.close(); paint(); }
+      catch (err) { toast(err.message, { kind: "err" }); b.disabled = false; $("#aa-pin", body).select(); }
+    };
   };
   const rulesSheet = () => {
     const body = el(`<div class="form perm-rules">${perm.rules.length ? `<ul class="set-list">${perm.rules.map((r) => `<li class="set-row static"><span class="set-ic">${icon("check")}</span><span class="set-main"><b>${esc(r.label)}</b><small>${r.ts ? "depuis le " + new Date(r.ts).toLocaleDateString(locale(), { day: "numeric", month: "short" }) : ""}</small></span><button type="button" class="btn small ghost" data-rm="${esc(r.id)}">Retirer</button></li>`).join("")}</ul>
@@ -137,6 +151,7 @@ export async function render(root, { setBar }) {
     <h2 class="group">Par défaut</h2><div class="set-card">
       ${row("sliders", "Modèle et effort", `${m.name}${m.exact ? " · " + esc(m.exact) : ""}${settings.effort ? " · " + effortName(settings.effort) : " · effort auto"}`, icon("chev"), "data-a=model")}
       ${row("agent", "Agent", esc(ag ? ag.name : "Claude (par défaut)"), icon("chev"), "data-a=agent")}
+      ${prefs ? toggleRow("layers", "Agents en parallèle", "Claude lance de lui-même plusieurs agents quand le travail s'y prête, et vous voyez chacun avancer", "parallel", prefs.parallel_agents === "auto") : ""}
       ${row("clock", "Conversations éphémères", "Effacées après un temps sans activité", icon("chev"), "data-a=eph")}</div>
 
     <h2 class="group">Apparence</h2><div class="set-card">
@@ -189,6 +204,12 @@ export async function render(root, { setBar }) {
         try { perm = await api.setPermSettings({ auto_all: !was }); toast(was ? "Chaque action vous sera de nouveau demandée." : "Tout est autorisé sans demander (sauf la liste rouge)."); } catch (e) { toast(e.message, { kind: "err" }); }
         return paint();
       }
+      if (k === "permAdmin") {
+        if (!was) { adminSheet(); return; }
+        try { perm = await api.setPermSettings({ auto_admin: false }); toast("Auto admin est arrêté : la liste rouge vous sera de nouveau demandée."); } catch (e) { toast(e.message, { kind: "err" }); }
+        return paint();
+      }
+      if (k === "parallel") { try { prefs = await api.prefs({ parallel_agents: was ? "ask" : "auto" }); toast(was ? "Claude lancera des agents seulement si vous le demandez." : "Claude lancera des agents en parallèle quand c'est utile."); } catch (e) { toast(e.message, { kind: "err" }); } return paint(); }
       if (k === "pcapp") { try { as = await api.autostartSet(!was); toast(was ? "L'app ne s'ouvrira plus à la connexion." : "L'app s'ouvrira à chaque ouverture de session."); } catch (e) { toast(e.message); } return paint(); }
       setSetting(k, !settings[k]); paint();
     });

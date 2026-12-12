@@ -108,8 +108,10 @@ function formCard(d, who, { onDone, compact } = {}) {
   return c;
 }
 
-export function resolveAsk(root, id, answered) {
+export function resolveAsk(root, id, answered, late) {
   const c = root.querySelector(`[data-ask="${CSS.escape(id)}"]`); if (!c || c.classList.contains("decided")) return;
   c.classList.add("decided"); const a = c.querySelector(".perm-acts"); if (a) a.hidden = true; c.querySelector(".ask-field")?.setAttribute("hidden", "");
-  const s = c.querySelector(".perm-done"); s.hidden = false; s.textContent = answered ? "Répondu" : "Sans réponse (délai dépassé)";
+  const s = c.querySelector(".perm-done"); s.hidden = false;
+  if (late) s.innerHTML = `${icon("clock")}<span>Claude continue sans attendre. <a href="#/notifications">Vous pouvez encore décider</a></span>`;
+  else s.textContent = answered ? "Répondu" : "Sans réponse (délai dépassé)";
 }

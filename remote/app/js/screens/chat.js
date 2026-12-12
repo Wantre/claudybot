@@ -17,6 +17,7 @@ import { createComposer } from "./composer.js";
 import { createNotes } from "../notes.js";
 import { openContextSheet } from "./contexte.js";
 import { cb, fmtTok } from "../claudy/api.js";
+import { agentDeck, AGENT_TOOLS, idleText } from "../agentcards.js";
 import { item, thumbHTML, openViewer, download, kindOf, annotate, setDrawHandler } from "../media.js";
 import { sessImgURL } from "../api.js";
 import { saved as savedPrefs, remember as rememberPrefs } from "../convprefs.js";
@@ -68,6 +69,15 @@ export function attachBlock(its) {
 }
 let curSid = null;
 // ce que le serveur ajoute pour Claude (chemins des pièces jointes) : les aperçus suffisent à l'écran
+const NOTE_FILE = /^- (.+)$/gm;
+/** Pièces jointes citées dans le message (chemins que le serveur ajoute pour Claude) : tous les types de fichiers, pas seulement les images. */
+function noteFiles(text) {
+  const note = (String(text || "").match(ATT_NOTE) || [])[0]; if (!note) return [];
+  return [...note.matchAll(NOTE_FILE)].map((m) => {
+    const p = m[1].trim(), up = /[\\/]remote-uploads[\\/]([0-9a-f]{16})[\\/]([^\\/]+)$/.exec(p);
+    return up ? item({ upload: up[1], name: up[2] }) : item({ path: p, sid: curSid });
+  });
+}
 const ATT_NOTE = /(\n\n)?Pièces jointes envoyées depuis le téléphone \(lis-les avec l'outil Read\) :\n(- [^\n]*(\n|$))+/;
 const shown = (text) => String(text || "").replace(ATT_NOTE, "").trim();
 /** @Nom d'un agent connu -> pastille (dans le HTML déjà échappé du message). */
@@ -286,9 +296,10 @@ export async function render(root, { params, query, setBar }) {
     if (said.quotes.length) m.insertBefore(quoteCards(said.quotes, goTo), $(".bubble", m));
     if (ts) m.dataset.ts = ts; else m.dataset.ts = new Date().toISOString();
     // pièces jointes à côté de la bulle (pas dedans) : leur nom reste lisible et rien ne déborde
-    if (files.length) { const ab = attachBlock(files.map((f) => ({ name: f.name, kind: f.kind === "image" && f.url ? "image" : kindOf(f.name), url: f.url, dl: f.url, up: f.id }))); if (ab) m.insertBefore(ab, $(".bubble", m)); }
-    const mr = mediaRow(text, [], VIEWABLE); if (mr) m.insertBefore(mr, $("time", m));
-    if (mr && !said.rest.trim()) $(".bubble", m).hidden = true;
+    const own = files.length ? files.map((f) => (f.url ? { name: f.name, kind: f.kind === "image" ? "image" : kindOf(f.name), url: f.url, dl: f.url, up: f.id } : f.id ? item({ upload: f.id, name: f.name, size: f.size }) : { name: f.name, kind: kindOf(f.name), url: "", dl: "" })) : noteFiles(text);
+    const ab = own.length ? attachBlock(own) : null; if (ab) m.insertBefore(ab, $(".bubble", m));
+    const mr = mediaRow(shown(text), [], VIEWABLE); if (mr) m.insertBefore(mr, $("time", m));
+    if ((mr || ab) && !said.rest.trim()) $(".bubble", m).hidden = true;
     $("time", m).textContent = ts ? when(ts) : "à l'instant"; thread.append(m);
     return m;
   };
@@ -327,7 +338,10 @@ export async function render(root, { params, query, setBar }) {
     T().append(card);
   };
   const isPublish = (name, input) => name === "mcp__cbremote__artifact_publish" || (name === "Artifact" && !!parse(input)?.file_path && [undefined, "publish"].includes(parse(input)?.action));
-  const addTool = (name, input, running = false, tid = "") => {
+  // 2.31 : agents lancés par Claude : une carte chacun, regroupées quand ils travaillent en parallèle
+  const deck = agentDeck({ host: () => T(), endGrp: () => endGrp(), verb: (n) => VERB[n] || String(n || "").replace(/^mcp__\w+?__/, ""), run: () => run, sid: () => sid });
+  const addTool = (name, input, running = false, tid = "", ts = null) => {
+    if (AGENT_TOOLS.has(name) && tid) return deck.add(tid, input, { live: running, ts }).card;
     const cx = connectorTool(name);
     const d = el(`<details class="tool${cx ? " cx" : ""}" data-state="${running ? "run" : "ok"}"><summary>
       <span class="tool-ic">${cx ? appIcon(cx, 24) : icon(TOOL_ICON[name] || "bolt")}</span><span class="tool-txt"><b>${esc(cx ? cx.label : VERB[name] || name)}</b><span class="tool-arg mono"></span></span>
@@ -376,6 +390,7 @@ export async function render(root, { params, query, setBar }) {
     return its.length ? attachBlock(its) : null;
   };
   const toolResult = (text, meta = {}) => {
+    if (meta.id && deck.has(meta.id) && deck.result(meta.id, text, meta)) return;
     const d = (meta.id && $(`.tool[data-tid="${CSS.escape(meta.id)}"]`, thread)) || $$(".tool", thread).reverse().find((x) => $(".tool-out", x).hidden) || $$(".tool", thread).pop(); if (!d) return;
     const out = $(".tool-out", d); out.hidden = false; $("code", out).textContent = text || (meta.imgs && (meta.imgs.length || meta.imgs > 0) ? "(image)" : "(vide)");
     const err = /^(Refusé|Error|Erreur|error:)/i.test(text || "");
@@ -394,7 +409,8 @@ export async function render(root, { params, query, setBar }) {
       <p class="perm-done" hidden role="status"></p></div>`);
     $$("[data-d]", c).forEach((b) => b.onclick = async () => {
       $$("[data-d]", c).forEach((x) => (x.disabled = true)); haptic(b.dataset.d !== "deny" ? 12 : [8, 40, 8]);
-      try { const r = await api.decide(ev.id, b.dataset.d); if (!r.ok) toast("Décision déjà prise ou délai dépassé."); else if (b.dataset.d === "always") toast("Toujours autorisé : modifiable dans Réglages › Autorisations."); resolvePerm(ev.id, b.dataset.d); }
+      const id = c.dataset.id;   // change quand la demande est devenue tardive
+      try { const r = await api.decide(id, b.dataset.d); if (!r.ok) toast("Décision déjà prise ou délai dépassé."); else if (b.dataset.d === "always") toast("Toujours autorisé : modifiable dans Réglages › Autorisations."); else if (id !== ev.id && b.dataset.d === "allow") toast("Accord transmis à Claude."); resolvePerm(id, b.dataset.d); }
       catch (e) { toast(e.message, { kind: "err" }); $$("[data-d]", c).forEach((x) => (x.disabled = false)); }
       set({ pending: state.pending.filter((p) => p.id !== ev.id) });
     });
@@ -402,8 +418,14 @@ export async function render(root, { params, query, setBar }) {
     endGrp(); T().append(c); if (decided) resolvePerm(ev.id, decided); else restack();
     if (!decided) { haptic([14, 70, 14]); setTimeout(() => $("[data-d=allow]", c)?.focus({ preventScroll: true }), 50); }
   };
-  const resolvePerm = (id, d) => {
+  const resolvePerm = (id, d, lateId) => {
     const c = $(`.perm[data-id="${CSS.escape(id)}"]`, thread); if (!c || c.classList.contains("decided")) return;
+    if (d === "late" && lateId) {   // 2.31 : pas de réponse à temps : Claude continue le reste, la demande reste ouverte sur cette carte
+      c.dataset.id = lateId; c.classList.add("late"); $("[data-d=always]", c)?.remove(); $(".perm-rule", c)?.remove(); $(".perm-acts", c).classList.remove("three");
+      $(".eyebrow", c).textContent = "Encore en attente de votre accord";
+      const p = $(".perm-done", c); p.hidden = false; p.innerHTML = `${icon("clock")}<span>Claude continue sans attendre. Si vous acceptez maintenant, il le fera.</span>`;
+      $$("[data-d]", c).forEach((x) => (x.disabled = false)); return restack();
+    }
     c.classList.add("decided", d === "always" ? "allow" : d); $(".perm-acts", c).hidden = true; const rl = $(".perm-rule", c); if (rl) rl.hidden = d !== "always";
     const p = $(".perm-done", c); p.hidden = false; p.innerHTML = d === "always" ? `${icon("check")}Toujours autorisé` : d === "allow" ? `${icon("check")}Autorisé` : `${icon("x")}Refusé`;
     restack();
@@ -413,7 +435,7 @@ export async function render(root, { params, query, setBar }) {
   function restack() {
     $$(".perm-deckbar", thread).forEach((x) => x.remove());
     $$(".perm.stacked, .perm.deck", thread).forEach((x) => x.classList.remove("stacked", "deck"));
-    const pend = $$(".perm[data-id]:not(.decided)", thread);
+    const pend = $$(".perm[data-id]:not(.decided):not(.late)", thread);
     if (pend.length < 2) return;
     pend[0].classList.add("deck"); pend.slice(1).forEach((x) => x.classList.add("stacked"));
     const barEl = el(`<div class="perm-deckbar" role="status"><b>${pend.length} autorisations en attente</b><button type="button" class="btn small ghost">Tout refuser</button></div>`);
@@ -465,7 +487,7 @@ export async function render(root, { params, query, setBar }) {
   };
 
   // ---------- événements du flux (contrat remote/server/runs.py)
-  let typingEl = null, liveTxt = "", hadThink = 0, moved = null;
+  let typingEl = null, liveTxt = "", hadThink = 0, moved = null, idleNow = false, bgTasks = [];
   let callHook = null;
   function onEvent(ev) {
     if (callHook) { try { callHook(ev); } catch { /* l'appel ne casse jamais le fil */ } }
@@ -515,9 +537,18 @@ export async function render(root, { params, query, setBar }) {
       case "injected": {   // 2.30 : message envoyé « maintenant » : Claude le reçoit sans s'arrêter, la suite se range sous lui
         if (rafMd) { cancelAnimationFrame(rafMd); rafMd = 0; }
         if (live) { live.classList.remove("live"); live.innerHTML = md(liveTxt); live = null; liveTxt = ""; }
-        endGrp(); userMsg(ev.text || "", null); turn = null; stick = true; haptic(8); down(true);
+        endGrp(); userMsg(ev.text || "", null, ev.files || []); turn = null; stick = true; haptic(8); down(true);
         if (!typingEl) typingEl = typing(); break; }
       case "tool_result": toolResult(ev.text, { id: ev.id, imgs: ev.imgs }); if (wb) workBar("Réfléchit"); break;
+      case "agent_start": deck.start(ev); idleNow = false; break;
+      case "agent_step": deck.step(ev); break;
+      case "agent_progress": deck.progress(ev); break;
+      case "agent_end": deck.end(ev); haptic(6); break;
+      case "bg": bgTasks = ev.tasks || []; if (idleNow) workBar(idleText(bgTasks)); break;
+      case "idle":   // Claude a répondu ; ses agents (ou une commande) travaillent encore : on peut lui écrire, il lit tout de suite
+        if (live) { live.classList.remove("live"); live.innerHTML = md(liveTxt); live = null; liveTxt = ""; }
+        endGrp(); idleNow = true; bgTasks = ev.tasks || bgTasks; setAvState("working"); workBar(idleText(bgTasks)); break;
+      case "busy": idleNow = false; if (wb) workBar("Réfléchit"); break;
       case "agent_reply": addAgentReply(ev); if (wb) workBar("Réfléchit"); break;
       case "browser": {   // une carte par navigateur, mise à jour à chaque page : la vue en direct est à un toucher
         let card = $(`.brw-card[data-k="${CSS.escape(ev.key)}"]`, T());
@@ -527,15 +558,15 @@ export async function render(root, { params, query, setBar }) {
       case "suggest": endGrp(); T().append(suggestCard(ev.suggestion)); haptic(8); break;
       case "artifact": { const c = $$(".art-card", thread).pop(); if (c) { c.dataset.id = ev.id; $("b", c).textContent = ev.title; } haptic(8); break; }
       case "perm": permCard(ev); api.addInbox({ id: "perm-" + ev.id, kind: "perm", title: "Permission demandée", body: `${ev.tool} · ${toolSummary(ev.tool, ev.input)}`, href: "#/chat/" + encodeURIComponent(sid || "") }); break;
-      case "perm_done": resolvePerm(ev.id, ev.decision); break;
+      case "perm_done": resolvePerm(ev.id, ev.decision, ev.late); break;
       case "perm_auto": {   // accepté sans déranger Monsieur (règle « Toujours » ou « Tout autoriser ») : discret, sur la ligne de l'outil
         const d = $$(".tool", thread).pop();
-        const tag = el(`<span class="tool-auto" title="Autorisé automatiquement · ${esc(ev.why || "")}">auto</span>`);
+        const tag = el(`<span class="tool-auto" title="Autorisé automatiquement · ${esc(ev.why || "")}">${/^auto admin/.test(ev.why || "") ? "auto admin" : "auto"}</span>`);
         if (d && !$(".tool-auto", d)) $(".tool-txt", d)?.append(tag);
         break; }
       case "ask": case "secret": T().append(askCard({ ...ev, kind: ev.t, input: ev, agent: ev.from_agent || state.agentName || null })); haptic([14, 70, 14]);
         api.addInbox({ id: "ask-" + ev.id, kind: "perm", title: ev.t === "secret" ? "Secret demandé" : "Question", body: [ev.question || ev.label, ev.detail].filter(Boolean).join(" : ").slice(0, 200), href: "#/chat/" + encodeURIComponent(sid || "") }); break;
-      case "ask_done": case "secret_done": resolveAsk(thread, ev.id, ev.answered); break;
+      case "ask_done": case "secret_done": resolveAsk(thread, ev.id, ev.answered, ev.late); break;
       case "limits": {   // valeurs exactes poussées par le CLI pendant le tour
         const at = ev.resets_at ? new Date((typeof ev.resets_at === "number" ? ev.resets_at * 1000 : ev.resets_at)).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" }) : "";
         if (ev.status === "rejected") t.append(el(`<p class="turn-err" role="alert">${icon("alert")}<span>Limite du compte atteinte${at ? " · reprise à " + at : ""}</span></p>`));
@@ -549,6 +580,7 @@ export async function render(root, { params, query, setBar }) {
       case "done": {
         if (rafMd) { cancelAnimationFrame(rafMd); rafMd = 0; }
         if (live) { live.classList.remove("live"); live.innerHTML = md(liveTxt); live = null; }
+        idleNow = false; bgTasks = []; deck.settle(ev.cancelled ? "stop" : "lost");
         stopWb(); filesDone(t);
         $$(".tool[data-state=run]", t).forEach((d) => (d.dataset.state = ev.is_error ? "err" : "ok")); $$(".grp", t).forEach((g) => grpPaint(g));
         setTimeout(ctxRefresh, 700);
@@ -632,7 +664,7 @@ export async function render(root, { params, query, setBar }) {
   function paintQueue(items) {
     waiting = items.filter((x) => ours(x) && isOpen(x));
     waiting.forEach((x) => mine.add(x.id));
-    const sig = JSON.stringify(waiting.map((x) => [x.id, x.status, x.when, x.at, x.message]));
+    const sig = JSON.stringify(waiting.map((x) => [x.id, x.status, x.when, x.at, x.message, (x.attachments || []).map((f) => f.id)]));
     if (sig !== queueSig) {
       queueSig = sig; heldBox.textContent = "";
       waiting.forEach((x) => heldBox.append(queueRow(x, { onChange: refreshQueue, running: () => !!run })));
@@ -650,8 +682,8 @@ export async function render(root, { params, query, setBar }) {
     if (gone && !run && !sending && sid) {
       shownRuns.add(gone.run); mine.delete(gone.id);
       const last = $$(".msg.user .bubble", thread).pop()?.textContent.trim() || "";
-      if (last && last.startsWith(gone.message.trim().slice(0, 60))) return;   // déjà affiché par la synchronisation
-      userMsg(gone.message, null); stick = true; turn = null; newTurn(); typingEl = typing(); down(true);
+      if (last && gone.message.trim() && last.startsWith(gone.message.trim().slice(0, 60))) return;   // déjà affiché par la synchronisation
+      userMsg(gone.message, null, gone.attachments || []); stick = true; turn = null; newTurn(); typingEl = typing(); down(true);
       attach(gone.run);
     }
   }
@@ -741,7 +773,7 @@ export async function render(root, { params, query, setBar }) {
     onPrefs: (p) => { prefsTouched = true; if (sid) rememberPrefs(sid, p); },
     onSend: async (b) => {
       if (sid) rememberPrefs(sid, b);
-      if (b.later || ((run || sending) && !b.voice)) { await queueIt(b, b.later || { when: "turn" }); return; }
+      if (!b.waitFiles && (b.later || (run && idleNow) || ((run || sending) && !b.voice))) { await queueIt(b, b.later || { when: run && idleNow ? "now" : "turn" }); return; }
       sendGen++; sending = true;
       const cid = newCid();
       let sentBody = null;
@@ -752,7 +784,12 @@ export async function render(root, { params, query, setBar }) {
       newTurn(); typingEl = typing(); down(true);
       try {
         sentBody = { cid, group: groupInfo?.id, everyone: b.everyone, mentions: b.mentions, message: b.message, session_id: sid || undefined, cwd: sid || groupInfo ? undefined : (b.cwd || cwd), agent: groupInfo ? undefined : b.agent, model: b.model, effort: b.effort, boost: b.boost, ephemeral: b.ephemeral, voice: b.voice || undefined, fork: (forkNext && sid) ? true : undefined, style: convStyle || undefined, attachments: b.attachments && b.attachments.length ? b.attachments : undefined, location: b.location || undefined };
+        if (b.waitFiles) throw Object.assign(new Error("hors ligne"), { status: 0 });
         const r = await api.chat(sentBody);
+        if (r.injected) {   // Claude avait répondu mais ses agents travaillent encore : le message est entré dans ce tour
+          sending = false; typingEl && typingEl.remove(); typingEl = null; um.remove(); turn && turn.remove(); turn = null;
+          if (!run) attach(r.run); return;
+        }
         if (r.queued) {   // quota plein : le PC a gardé le message, il partira seul
           sending = false; typingEl && typingEl.remove(); typingEl = null; um.remove(); turn && turn.remove(); turn = null;
           mine.add(r.queued.id); haptic([8, 30, 8]);
@@ -765,7 +802,7 @@ export async function render(root, { params, query, setBar }) {
         sending = false;
         typingEl && typingEl.remove(); typingEl = null;
         if (e.status === 0 && sentBody && !b.voice) {   // pas de réseau : gardé, envoyé tout seul au retour
-          queueSend(sentBody, cfg.pc || undefined, (b.display || b.message).slice(0, 40));
+          queueSend(sentBody, cfg.pc || undefined, (b.display || b.message || b.waitFiles?.[0]?.name || "").slice(0, 40), b.waitFiles);
           const w = el(`<p class="turn-err soft ob-wait" data-cid="${cid}" role="status">${icon("clock")}<span>En attente du réseau : ce message partira tout seul.</span><button type="button" class="btn small ghost">Annuler</button></p>`);
           $("button", w).onclick = () => { unqueue(cid); w.remove(); um.remove(); composer.setText(b.message); };
           T().append(w); turn = null; return;
@@ -866,8 +903,9 @@ export async function render(root, { params, query, setBar }) {
     else if (it.kind === "compact") { thread.append(el(`<p class="compact-mark"><span>Contexte résumé par Claude Code, la conversation continue</span></p>`)); turn = null; lastUser = null; }
     else if (it.kind === "thinking") addThinking(it.text);
     else if (it.kind === "text") { const d = addText(it.text); if (it.ts) d.dataset.ts = it.ts; }
-    else if (it.kind === "tool") { addTool(it.tool, it.text, false, it.id); if (it.files?.length) addShared(it.files, it.caption); }
-    else if (it.kind === "tool_result") toolResult(it.text, { id: it.for, imgs: it.imgs });
+    else if (it.kind === "agent_end") deck.end({ id: it.for, status: it.status, result: it.text, tools: it.tools, tokens: it.tokens, ms: it.ms });
+    else if (it.kind === "tool") { addTool(it.tool, it.text, false, it.id, it.ts); if (it.files?.length) addShared(it.files, it.caption); }
+    else if (it.kind === "tool_result") toolResult(it.text, { id: it.for, imgs: it.imgs, agent: it.agent, tools: it.tools, tokens: it.tokens, ms: it.ms });
     else if (it.kind === "agent_reply") addAgentReply(it);
   }
   // Rafraîchissement incrémental : la conversation continuée ailleurs (PC, autre appareil) arrive ici sans tout recharger.
@@ -882,6 +920,7 @@ export async function render(root, { params, query, setBar }) {
       if (h.offset === 0 && (h.total ?? 0) < seen) { seen = h.total ?? 0; return; }   // historique compacté : on garde l'affichage
       if (paint && h.items?.length) {
         turn = null; for (const it of h.items) paintItem(it); turn = null;
+        if (!h.active) deck.settle();
         down();
       }
       if (h.total != null) { seen = h.total; ownTurn = false; }
@@ -954,6 +993,7 @@ export async function render(root, { params, query, setBar }) {
       turn = null;
       for (const it of h.items) paintItem(it);
       turn = null; seen = h.total ?? h.items.length;
+      if (h.running || !h.active) deck.settle();   // agents d'un tour terminé : plus personne derrière
       setModel(h.model);
       }
       if (readOnly) { composer.el.remove(); }
@@ -985,7 +1025,7 @@ export async function render(root, { params, query, setBar }) {
   const onCbSend = (e) => { if (typeof e.detail === "string" && e.detail.trim()) composer.sendText(e.detail); };
   window.addEventListener("cb-send", onCbSend);
   // « Dessin » sur une image du fil : envoyée depuis l'application, elle est remplacée sur le PC ; sinon elle rejoint le message en préparation
-  const uploadOf = (it) => it.up || (String(it.q?.path || "").match(/remote-uploads[\\/]([0-9a-f]{16})[\\/][^\\/]+$/) || [])[1];
+  const uploadOf = (it) => it.up || it.q?.upload || (String(it.q?.path || "").match(/remote-uploads[\\/]([0-9a-f]{16})[\\/][^\\/]+$/) || [])[1];
   setDrawHandler(async (it) => {
     const up = /\.(png|jpe?g)$/i.test(it.name) ? uploadOf(it) : null;
     const out = await annotate(it.url, it.name, { sameType: !!up });
@@ -1002,5 +1042,5 @@ export async function render(root, { params, query, setBar }) {
   });
   const queueTimer = setInterval(() => { if (alive && waiting.length && document.visibilityState === "visible") refreshQueue(); }, 4000);
   refreshQueue();
-  return { leave: () => { alive = false; dropQuotes(); setDrawHandler(null); speaker?.stop(); clearInterval(queueTimer); composer.leave(); closeStream && closeStream(); clearInterval(syncTimer); document.removeEventListener("visibilitychange", onVis); window.removeEventListener("cb-send", onCbSend); window.removeEventListener("cb-outbox-sent", onOutbox); } };
+  return { leave: () => { alive = false; deck.stop(); dropQuotes(); setDrawHandler(null); speaker?.stop(); clearInterval(queueTimer); composer.leave(); closeStream && closeStream(); clearInterval(syncTimer); document.removeEventListener("visibilitychange", onVis); window.removeEventListener("cb-send", onCbSend); window.removeEventListener("cb-outbox-sent", onOutbox); } };
 }

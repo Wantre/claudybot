@@ -234,6 +234,13 @@ public class MainActivity extends Activity {
         @JavascriptInterface public String getLog() { return sp.getString("log", "[]"); }
         @JavascriptInterface public void clearLog() { sp.edit().putString("log", "[]").apply(); }
         @JavascriptInterface public String version() { return appVersion(); }
+        /** 2.31 : met l'application à jour depuis le PC (APK déjà vérifié par le PC, empreinte recontrôlée ici). Comptes rendus : window.__cbInstall({state, text}). */
+        @JavascriptInterface public void installApk(String url, String sha256, String version) {
+            if (url == null || !okUrl(url) || !"/api/update/apk".equals(Uri.parse(url).getPath())) { ui.post(() -> Toast.makeText(MainActivity.this, "Adresse refusée", Toast.LENGTH_SHORT).show()); return; }
+            Installer.listener = (s, t) -> ui.post(() -> { try { js("__cbInstall", new JSONObject().put("state", s).put("text", t)); } catch (Exception e) { /* ignore */ } });
+            pool.execute(() -> Installer.run(MainActivity.this, url, sha256, version));
+        }
+        @JavascriptInterface public boolean canInstall() { return getPackageManager().canRequestPackageInstalls(); }
         // ---- déverrouillage par empreinte (1.10) : réponses dans window.__cbBio({id, signature | error})
         @JavascriptInterface public String bioState() { return Bio.state(MainActivity.this); }
         @JavascriptInterface public String bioCreate() { try { return Bio.create(); } catch (Exception e) { alog("warn", "empreinte : " + e.getClass().getSimpleName()); return ""; } }
@@ -986,7 +993,7 @@ public class MainActivity extends Activity {
         recDrop(); if (web != null) web.onPause();
     }
     @Override protected void onResume() {
-        super.onResume(); WatchService.appVisible = true; CallService.visibility(); if (web != null) { web.onResume(); if (!CallService.active()) checkUpdate(); }
+        super.onResume(); WatchService.appVisible = true; CallService.visibility(); Installer.resume(this); if (web != null) { web.onResume(); if (!CallService.active()) checkUpdate(); }
         if (pendingStart != null && web != null) web.evaluateJavascript("window.__cbHost&&window.__cbHost({t:'start'})", null);   // sinon la page la reprend en démarrant
         // retour de l'appli Tailscale : relance la recherche si l'écran « Activez Tailscale » est affiché
         if (gate.getVisibility() == View.VISIBLE && !scanning && (hasTailnetAddress() || vpnActive()) && found.isEmpty() && sp.getString("url", null) == null) start(false);

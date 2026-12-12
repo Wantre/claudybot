@@ -4,6 +4,8 @@
   WebFetch par domaine, modifications de fichiers dans un dossier de projet, outil MCP précis, ou outil entier.
 - La liste rouge (redémarrage, arrêt de programmes protégés, push, droits admin, dossiers protégés…) n'est JAMAIS
   autorisée automatiquement : Monsieur décide à chaque fois, même avec « Tout autoriser ».
+- « Auto admin » (2.31, activé avec le code PIN) : la liste rouge passe aussi sans demander. Restent toujours à Monsieur : les dossiers
+  protégés, ces réglages d'autorisation eux-mêmes, les achats dans le navigateur, et les tours déclenchés par un texte venu d'ailleurs.
 - Les questions (AskUserQuestion) et la sortie du mode plan (ExitPlanMode) restent toujours à Monsieur.
 État : state/permissions.json (aucun secret). Chaque décision automatique est journalisée (remote-audit)."""
 import re, secrets, threading, urllib.parse
@@ -28,6 +30,7 @@ def _file():
 def load():
     d = common.load_json(_file(), {}) or {}
     d.setdefault("auto_all", False)
+    d.setdefault("auto_admin", False)
     d.setdefault("rules", [])
     return d
 
@@ -38,16 +41,39 @@ def _save(d):
 
 def public():
     d = load()
-    return {"auto_all": bool(d["auto_all"]), "rules": d["rules"],
-            "note": "Toujours demandés : la liste rouge (redémarrage, arrêt de programmes protégés, push, droits admin, dossiers protégés), l'installation de skills depuis internet, les achats et suppressions dans le navigateur."}
+    return {"auto_all": bool(d["auto_all"]), "auto_admin": bool(d["auto_admin"]), "rules": d["rules"],
+            "note": "Auto admin est activé : seuls restent demandés les dossiers protégés, les achats et suppressions dans le navigateur, les fenêtres prêtées, et les routines déclenchées par un e-mail ou un webhook." if d["auto_admin"] else
+            "Toujours demandés : la liste rouge (redémarrage, arrêt de programmes protégés, push, droits admin, dossiers protégés), l'installation de skills depuis internet, les achats et suppressions dans le navigateur."}
 
 
 def set_auto_all(on, login=None):
     with _lock:
-        d = load(); d["auto_all"] = bool(on); _save(d)
+        d = load(); d["auto_all"] = bool(on)
+        if not on:
+            d["auto_admin"] = False   # plus rien d'automatique : Auto admin s'arrête avec
+        _save(d)
     from . import auth
     auth.audit("permissions-auto-all", on=bool(on), login=login)
     return public()
+
+
+def set_auto_admin(on, login=None):
+    """Le code PIN est vérifié par la route (server.py) : jamais appelé par un agent."""
+    with _lock:
+        d = load(); d["auto_admin"] = bool(on)
+        if on:
+            d["auto_all"] = True
+        _save(d)
+    from . import auth
+    auth.audit("permissions-auto-admin", on=bool(on), login=login)
+    return public()
+
+
+def auto_admin():
+    try:
+        return bool(load().get("auto_admin"))
+    except Exception:
+        return False
 
 
 def remove(rule_id, login=None):
@@ -114,23 +140,31 @@ def _host(url):
         return ""
 
 
-def red_reason(tool, inp):
-    """Raison pour laquelle cette demande doit TOUJOURS être posée à Monsieur (liste rouge), sinon None."""
-    from . import codespace
+def hard_red(tool, inp):
+    """Ce qu'aucun réglage n'autorise tout seul, même « Auto admin »."""
     if tool in NEVER_AUTO:
         return "question à Monsieur"
-    if tool in SHELL_TOOLS:
-        c = _cmd(inp)
-        if codespace.RED.search(c):
-            return "commande sensible (liste rouge)"
-    if tool in EDIT_TOOLS:
-        hit = _protected(_norm(_path(inp)))
-        if hit:
-            return f"{hit} ne doit jamais être modifié"
+    if tool in READ_TOOLS or tool in ("WebSearch", "WebFetch"):
+        return None
     hit = _protected(str(inp or ""))
-    if hit and tool not in READ_TOOLS and tool not in ("WebSearch", "WebFetch"):
+    if hit:
         return f"{hit} ne doit jamais être modifié"
+    if GUARD.search(str(inp or "")):   # un agent ne change pas lui-même ce qu'il a le droit de faire
+        return "les autorisations se changent dans Réglages"
     return None
+
+
+def red_reason(tool, inp):
+    """Raison pour laquelle cette demande doit être posée à Monsieur même avec « Tout autoriser » (liste rouge), sinon None."""
+    from . import codespace
+    if tool in NEVER_AUTO:
+        return hard_red(tool, inp)
+    if tool in SHELL_TOOLS and codespace.RED.search(_cmd(inp)):
+        return hard_red(tool, inp) or "commande sensible (liste rouge)"
+    return hard_red(tool, inp)
+
+
+GUARD = re.compile(r"(?i)(ClaudyBotRemote|state)[\\/]+permissions\.json")
 
 
 def _protected(text):
@@ -142,12 +176,21 @@ def _protected(text):
 def pc_red(tool, b):
     """Liste rouge des actions sur les PC (outils pc_*) : toujours demandées, même avec « Tout autoriser »."""
     from . import codespace
+    said = " ".join(str(v) for v in b.values())
+    if tool not in ("pc_read", "pc_list"):   # d'abord ce qui n'est jamais automatique, même en Auto admin
+        hit = _protected(said)
+        if hit:
+            return f"{hit} ne doit jamais être modifié"
+        if GUARD.search(said):
+            return "les autorisations se changent dans Réglages"
     if tool in ("pc_exec", "pc_launch") and codespace.RED.search(" ".join(str(b.get(k) or "") for k in ("cmd", "target", "args"))):
         return "commande sensible (liste rouge)"
-    hit = _protected(" ".join(str(v) for v in b.values()))
-    if hit and tool not in ("pc_read", "pc_list"):
-        return f"{hit} ne doit jamais être modifié"
     return None
+
+
+def pc_soft(red):
+    """Cette raison rouge d'une action sur un PC est-elle de celles que « Auto admin » laisse passer ?"""
+    return red == "commande sensible (liste rouge)"
 
 
 def auto_all():
@@ -249,11 +292,16 @@ def add(rule, login=None):
     return r
 
 
-def auto_decision(tool, inp, cwd=None, policy=None):
+ADMIN = "auto admin"
+
+
+def auto_decision(tool, inp, cwd=None, policy=None, external=False):
     """(True, raison) si la demande peut être acceptée sans déranger Monsieur ; (False, raison_rouge|None) sinon.
     policy (droits de l'agent) : « ask » = toujours demander ; « auto » = comme « Tout autoriser », pour cet agent seulement."""
     red = red_reason(tool, inp)
     if red:
+        if auto_admin() and not external and policy != "ask" and not hard_red(tool, inp):
+            return True, ADMIN + " : " + red
         return False, red
     if tool in SAFE:
         return True, "lecture seule"

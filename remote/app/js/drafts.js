@@ -21,7 +21,7 @@ async function run(mode, fn) {
 }
 export function dropDraft(key) { mem.delete(key); return run("readwrite", (s) => s.delete(key)); }
 export function saveDraft(key, { text = "", files = [] }) {
-  if (!text.trim() && !files.length) return dropDraft(key);
+  if (!text.trim() && !files.length) return dropDraft(key);   // clés « outbox:… » : fichiers d'un message parti sans réseau (outbox.js)
   const v = { text, files: files.map(({ name, size, kind, text: t, file }) => ({ name, size, kind, text: t, file })), ts: Date.now() };
   mem.set(key, v);
   return run("readwrite", (s) => s.put(v, key));

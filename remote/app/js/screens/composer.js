@@ -389,7 +389,7 @@ export function createComposer({ readOnly = false, needProject = false, onSend, 
     const texts = going.filter((f) => f.kind === "text"), others = going.filter((f) => f.kind !== "text");
     for (const f of texts) text += `\n\nPièce jointe : ${f.name}\n\`\`\`\n${f.text}\n\`\`\``;
     if (new Blob([text]).size > MAX_BODY) { toast("Message trop long (180 Ko max)."); return; }
-    const attachments = [];
+    const attachments = []; let waitFiles;
     if (others.length) {
       send.disabled = true;
       try {
@@ -402,7 +402,10 @@ export function createComposer({ readOnly = false, needProject = false, onSend, 
           attachments.push(f.id);
         }
       }
-      catch (err) { toast(err.message || "Pièce jointe refusée.", { kind: "err" }); valid(); return; }
+      catch (err) {
+        if (err.status === 0 && !later) { attachments.length = 0; waitFiles = others; }   // 2.31 : pas de réseau : les fichiers attendent avec le message
+        else { toast(err.message || "Pièce jointe refusée.", { kind: "err" }); valid(); return; }
+      }
     }
     if (recOn) stopRec();
     haptic(10);
@@ -410,7 +413,7 @@ export function createComposer({ readOnly = false, needProject = false, onSend, 
     const location = later ? undefined : await here();   // un envoi différé ne garde pas une position périmée
     let mentions = mentionsOf(text); ments.clear();
     const everyone = !!group && /(^|\s)@tous(?![\p{L}\p{N}_-])/iu.test(text); mentions = mentions.filter((x) => x !== "__all");
-    onSend({ later, everyone: everyone || undefined, mentions: mentions.length ? mentions : undefined, message: withQuotes(text), display: withQuotes(ta.value.trim()), files: going.map((f) => ({ name: f.name, kind: f.kind, url: f.url, id: f.id })), model: P.model || "auto", effort: P.effort || undefined, boost: P.boost || undefined, ephemeral: (needProject && eph) || undefined, agent: fixedAgent ? fixedAgent.slug : settings.agent || undefined, cwd: project && project.cwd, attachments, location });
+    onSend({ later, everyone: everyone || undefined, mentions: mentions.length ? mentions : undefined, message: withQuotes(text), display: withQuotes(ta.value.trim()), files: going.map((f) => ({ name: f.name, kind: f.kind, url: f.url, id: f.id })), model: P.model || "auto", effort: P.effort || undefined, boost: P.boost || undefined, ephemeral: (needProject && eph) || undefined, agent: fixedAgent ? fixedAgent.slug : settings.agent || undefined, cwd: project && project.cwd, attachments, waitFiles, location });
     if (!text.startsWith("/")) { quotes.length = 0; paintQuotes(); }
     for (const f of going) { const i = files.indexOf(f); if (i >= 0) files.splice(i, 1); }
     const keepUrls = going.map((f) => f.url).filter(Boolean);   // vignettes affichées dans le fil : libérées plus tard

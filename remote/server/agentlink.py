@@ -11,7 +11,7 @@ journal state/agent-links.jsonl + audit."""
 import unicodedata
 import json, pathlib, re, secrets, threading, time
 from core import common
-from remote.server import runs, agenthome, sessions, auth, logs
+from remote.server import runs, agenthome, sessions, auth, late, logs
 
 MAX_DEPTH = 3
 MAX_ASKS = 20   # comme Grok Bot : au plus 20 messages entre agents par tour, puis on s'arrête et on répond
@@ -241,8 +241,11 @@ def ask(body, parent, port):
     return {"agent": a["name"], "conversation": child.session_id, "reply": reply[:30000], "error": bool(last.get("is_error"))}
 
 # ---- Questions à Monsieur (boutons dans l'app) et secrets (coffre DPAPI, jamais montrés à l'agent)
-def _wait_user(parent, kind, payload, timeout=ASK_WAIT):
+def _wait_user(parent, kind, payload, timeout=ASK_WAIT, late_as=None):
+    """late_as = (outil, demande, texte) : accord pour une action ; sans réponse à temps, la demande reste ouverte (late.py) et Claude continue."""
     import threading as th
+    if late_as:
+        timeout = runs.wait_secs(parent)
     pid = secrets.token_hex(6)
     e = {"id": pid, "run": parent.id, "kind": kind, "tool": "mcp__cbremote__" + ("ask_user" if kind == "ask" else "secret_request"),
          "input": {k: v for k, v in payload.items() if k != "value"}, "decision": None, "answer": None, "event": th.Event(), "ts": common.iso()}
@@ -255,7 +258,11 @@ def _wait_user(parent, kind, payload, timeout=ASK_WAIT):
     except Exception:
         pass
     e["event"].wait(timeout)
-    runs.emit_up(parent, {"t": kind + "_done", "id": pid, "answered": e["decision"] == "answered"})
+    if e["decision"] is None:
+        e["decision"] = "late"   # plus personne n'attend derrière cette carte
+        if late_as:
+            e["late"] = late.add(parent, late_as[0], late_as[1], red=payload.get("red"), text=late_as[2])
+    runs.emit_up(parent, {"t": kind + "_done", "id": pid, "answered": e["decision"] == "answered", **({"late": e["late"]["id"]} if e.get("late") else {})})
     return e
 
 FIELD_TYPES = ("text", "long", "number", "date", "choice", "multi", "bool")
@@ -548,16 +555,17 @@ def pc_op(body, parent, port):
     if pc and pc != "ici" and pc not in known:
         return {"error": f"PC inconnu : {pc} (connus : {', '.join(known)})"}
     who = parent.meta.get("agent") or "Claude"
-    auto, why = _auto_pc(tool, body)
+    auto, why = _auto_pc(tool, body, parent)
     if auto:
         runs.emit_up(parent, {"t": "perm_auto", "tool": "mcp__cbremote__" + tool, "input": " : ".join(_pc_desc(tool, body, pc))[:300], "why": why})
     else:
         title, detail = _pc_desc(tool, body, pc)
-        e = _wait_user(parent, "ask", {"question": f"{who} veut {title}", "detail": detail, "red": why, "options": ["Autoriser", "Refuser"], "multi": False, "custom": False})
+        e = _wait_user(parent, "ask", {"question": f"{who} veut {title}", "detail": detail, "red": why, "options": ["Autoriser", "Refuser"], "multi": False, "custom": False},
+                       late_as=("mcp__cbremote__" + tool, {k: body.get(k) for k in PC_KEYS}, f"{title} : {detail}"))
         ans = e["answer"] if e["decision"] == "answered" else None
         if (ans if isinstance(ans, str) else (ans or [""])[0]) != "Autoriser":
             _log(action=tool, by=who, run=parent.id, pc=pc, allowed=False)
-            return {"error": "Monsieur a refusé (ou n'a pas répondu)." if ans else "Pas de réponse de Monsieur : action non faite."}
+            return {"error": "Monsieur a refusé." if ans else late.WAIT_TEXT if e.get("late") else "Pas de réponse de Monsieur : action non faite."}
     b = {k: v for k, v in body.items() if k in ("cmd", "cwd", "timeout", "target", "args", "path", "text", "append", "name", "message")}
     b["act"] = act
     res = devicelink.on(pc, b, port, parent.meta.get("login"))
@@ -600,6 +608,8 @@ def pc_switch(body, parent, port):
         return {"error": "Dis pourquoi (reason) : Monsieur le verra."}
     who = parent.meta.get("agent") or "Claude"
     red = permrules.pc_red("pc_switch", body)
+    if red and permrules.pc_soft(red) and permrules.auto_admin() and not parent.meta.get("external"):
+        red = None
     ask = bool(red) or parent.meta.get("policy") == "ask" or bool(auth.cfg().get("pc_switch_ask"))
     if ask:
         title, detail = _pc_desc("pc_switch", body, pc)
@@ -655,13 +665,21 @@ def run_handoff(run):
 
 runs.HANDOFF = run_handoff
 
-def _auto_pc(tool, body):
+PC_KEYS = ("pc", "cmd", "cwd", "target", "args", "path", "text", "append", "name", "message")
+
+def _auto_pc(tool, body, parent=None):
     """(sans question ?, raison). « Tout autoriser » couvre aussi les PC ; la liste rouge reste toujours demandée.
     Réglage pc_read_auto : lecture sans question même sans « Tout autoriser »."""
     from remote.server import auth, permrules
     red = permrules.pc_red(tool, body)
     if red:
+        if permrules.pc_soft(red) and permrules.auto_admin() and not (parent and (parent.meta.get("external") or parent.meta.get("policy") == "ask")):
+            return True, permrules.ADMIN + " : " + red
+        if late.granted(parent, "mcp__cbremote__" + tool, {k: body.get(k) for k in PC_KEYS}):
+            return True, "accord donné après coup"
         return False, red
+    if late.granted(parent, "mcp__cbremote__" + tool, {k: body.get(k) for k in PC_KEYS}):
+        return True, "accord donné après coup"
     if permrules.auto_all():
         return True, "tout autoriser"
     try:
@@ -806,6 +824,10 @@ def _me(parent):
     a = parent.meta.get("agent")
     return a if a and _agent(a) else None
 
+def auto_admin_for(parent):
+    from remote.server import permrules
+    return permrules.auto_admin() and not parent.meta.get("external") and parent.meta.get("policy") != "ask"
+
 def _approve(parent, q):
     from remote.server import permrules
     if permrules.auto_all():
@@ -949,10 +971,13 @@ def skill_op(body, parent):
     else:
         return {"error": "outil inconnu"}
     # Installer du code pris sur internet reste toujours une décision de Monsieur ; activer ou couper un skill suit le réglage.
-    if tool == "skill_install":
+    if tool == "skill_install" and not (auto_admin_for(parent)):
         e = _wait_user(parent, "ask", {"question": q, "red": "code téléchargé depuis internet", "options": ["Autoriser", "Refuser"], "multi": False, "custom": False})
         ans = e["answer"] if e["decision"] == "answered" else None
         allowed = (ans if isinstance(ans, str) else (ans or [""])[0]) == "Autoriser"
+    elif tool == "skill_install":
+        runs.emit_up(parent, {"t": "perm_auto", "tool": "mcp__cbremote__skills", "input": q[:300], "why": "auto admin : code téléchargé depuis internet"})
+        allowed = True   # l'audit de sécurité du skill s'applique quand même
     else:
         allowed = _approve(parent, q)
     if not allowed:
@@ -976,7 +1001,7 @@ def status(hours=24):
     out = {}
     waiting = {}
     for p_ in list(runs.PERMS.values()):
-        if p_["decision"] is None:
+        if p_["decision"] is None:   # « late » : Claude a continué sans attendre
             waiting.setdefault(p_["run"], p_)
     last_end = {}
     for r in sorted(list(runs.RUNS.values()), key=lambda r: r.started):

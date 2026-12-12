@@ -15,12 +15,14 @@ from remote.server import guest, newproject  # noqa: E402  (2.22.0, 2.24.0)
 from remote.server import safe  # noqa: E402  (2.28.0 : coffre personnel)
 from remote.server import share  # noqa: E402  (2.28.0 : partage GitHub)
 from remote.server import turncost  # noqa: E402  (2.28.1 : coût par tour)
+from remote.server import late  # noqa: E402  (2.31.0 : autorisations ratées)
+from remote.server import phones  # noqa: E402  (2.31.0 : version de l'application Android de chaque téléphone)
 from remote.server import desktop  # noqa: E402  (2.23.0)
 from remote.server import claudy_ext, agenthome, pinsync, convsync, agentlink, modes, devicelink, ephemeral, autostart, richui, taskboard, ghcli, pcapp, scheduler, groups, suggest, connectors, browser, triggers  # noqa: E402  (ClaudyBot: comptes, contexte, stockage, import, assistant, accueil agents)
 
 APP = ROOT / "remote" / "app"          # real UI (designer)
 TESTC = ROOT / "remote" / "testclient"  # minimal test client
-VERSION = "2.30.0"
+VERSION = "2.31.0"
 EFFORTS = ["low", "medium", "high", "xhigh", "max"]
 SENT = {}   # envois récents identifiés par l'app (file hors ligne) -> réponse déjà donnée
 MODELS = [{"id": "auto", "label": "Auto (routeur)"}, {"id": "haiku", "label": "Haiku — rapide"},
@@ -276,6 +278,16 @@ def _occupied():
     busy, _pty_seen[0] = written != _pty_seen[0] and written > 0, written
     return "un terminal est en cours d'utilisation" if busy else None
 updater.OCCUPIED = _occupied
+updater.SUSPEND = runs.suspend_all
+def _on_idle(run, text):
+    n = sum(1 for x in run.bg if x.get("task_type") in runs.BG_AGENT)
+    more = f"{n} agent{'s' if n > 1 else ''} travaille{'nt' if n > 1 else ''} encore" if n else "une console tourne encore"
+    push.notify("ClaudyBot · " + me_name(), (text.strip()[:240] + "\n" if text.strip() else "") + f"({more})", f"/#/chat/{run.session_id or ''}", kind="done")
+runs.ON_IDLE = _on_idle
+def _hint_peers(version):   # 2.31 : une version vient de sortir : les autres PC vérifient tout de suite
+    for name in peers():
+        devicelink.on(name, {"act": "update-hint", "version": version})
+updater.HINT = _hint_peers
 desktop.NOTIFY = lambda title, body, url: push.notify(title, body, url, kind="agent")   # contrôle du bureau (2.23.0)
 desktop.PANIC = lambda why: claudy_ext3.stop_all(why)                                    # Ctrl+Alt+F12 sur le PC (2.23.1)
 devicelink.PEERS, devicelink.OPEN = peers, peer_open
@@ -356,9 +368,18 @@ def send_chat(b, login, port, J):
     if atts:
         msg = (msg + "\n\n" if msg else "") + "Pièces jointes envoyées depuis le téléphone (lis-les avec l'outil Read) :\n" + \
               "\n".join(f"- {a}" for a in atts)
+    if updater.restarting() and not b.get("_queued"):   # 2.31 : ClaudyBot redémarre pour se mettre à jour : le message part juste après
+        item = resume.add_message(dict(b, session_id=sid, cwd=cwd), "at", (resume._now() + resume.dt.timedelta(seconds=3)).isoformat(),
+                                  title=asked[:60], login=login, note="mise à jour de ClaudyBot")
+        out = {"queued": item}
+        if cid:
+            SENT[cid] = out
+        return J(out)
+    if sid and not b.get("inject") and not b.get("fork") and not b.get("ephemeral") and runs.idle(runs.running_for(sid)):
+        b = dict(b, inject=True)   # 2.31 : Claude a répondu et attend ses agents : il lit ce message tout de suite, dans le même tour
     if b.get("inject"):   # 2.30 : « Envoyer maintenant » : le message entre dans le tour en cours, sans l'arrêter
         run = runs.running_for(sid) if sid else None
-        if not run or not runs.inject(run, msg):
+        if not run or not runs.inject(run, msg, [{"id": a.parent.name, "name": a.name, "size": a.stat().st_size} for a in atts]):
             return J({"error": "aucun tour en cours ne peut recevoir ce message", "inject": False}, 409)
         auth.audit("chat-inject", login=login, session=sid, chars=len(msg), attachments=len(atts))
         out = {"run": run.id, "injected": True}
@@ -819,6 +840,8 @@ class H(http.server.BaseHTTPRequestHandler):
                                    "claude": runs.core_runner.claude_bin()}, 200, self.cors())
         if not self.authed(login, proxied):
             return
+        if not proxied:
+            phones.note(self.headers.get("User-Agent"))   # 2.31 : quelle version de l'application Android utilise ce téléphone
         pc = q.get("pc")
         if pc and pc != me_name() and not proxied:  # un seul saut : une requête relayée n'est jamais re-relayée (anti-boucle)
             peer = peers().get(pc)
@@ -899,6 +922,13 @@ class H(http.server.BaseHTTPRequestHandler):
             for x in ps:
                 x.setdefault("read_only", read_only(x["cwd"]))
             return J({"projects": ps, "roots": [str(common.root())] + rcfg().get("project_roots", [])})
+        if p == "/api/prefs":
+            from remote.server import prefs
+            return J(prefs.load())
+        m = re.fullmatch(r"/api/sessions/([\w-]+)/agents/([\w-]+)", p)
+        if m:
+            d = sessions.agent_detail(m.group(1), m.group(2))
+            return J(d or {"error": "détail de cet agent introuvable"}, 200 if d else 404)
         if p == "/api/sessions":
             ss = engine.apply_meta(sessions.list_sessions(q.get("project"), q.get("q"), int(q.get("limit", 100))))
             active = {r.session_id for r in runs.RUNS.values() if not r.done and not r.meta.get("side")}
@@ -1432,7 +1462,7 @@ class H(http.server.BaseHTTPRequestHandler):
         m = re.fullmatch(r"/api/queue/([0-9a-f]{12})", p)
         if m:
             try:
-                out = resume.action(m.group(1), str(b.get("action")), b.get("message"), b.get("when"), b.get("at"))
+                out = resume.action(m.group(1), str(b.get("action")), b.get("message"), b.get("when"), b.get("at"), b.get("attachments"))
             except KeyError as e:
                 return J({"error": str(e).strip("'")}, 404)
             except ValueError as e:
@@ -1548,6 +1578,19 @@ class H(http.server.BaseHTTPRequestHandler):
             r = engine.save_upload(b.get("name"), b.get("data"))
             auth.audit("upload", login=login, ok=bool(r), size=(r or {}).get("size"))
             return J(r or {"error": "fichier vide ou trop gros (15 Mo max)"}, 200 if r else 400)
+        m = re.fullmatch(r"/api/runs/(\w+)/agent-stop", p)
+        if m:   # 2.31 : arrêter un seul agent, Claude et les autres continuent
+            ok = bool(runs.RUNS.get(m.group(1))) and runs.agent_stop(runs.RUNS[m.group(1)], b.get("task"))
+            auth.audit("agent-stop", login=login, run=m.group(1), task=str(b.get("task"))[:64], ok=ok)
+            return J({"ok": ok})
+        if p == "/api/prefs":
+            from remote.server import prefs
+            try:
+                out = prefs.save(b)
+            except ValueError as e:
+                return J({"error": str(e)}, 400)
+            auth.audit("prefs", login=login, **{k: out[k] for k in out if k in b})
+            return J(out)
         m = re.fullmatch(r"/api/runs/(\w+)/cancel", p)
         if m:
             ok = runs.cancel(m.group(1)); auth.audit("cancel", login=login, run=m.group(1), ok=ok)
@@ -1560,6 +1603,16 @@ class H(http.server.BaseHTTPRequestHandler):
             return J({"ok": True, "recorded": engine.feedback(run.meta, b.get("signal"), b.get("note"), run.session_id)})
         if p == "/api/permissions/settings":   # « Tout autoriser sans demander » et règles « Toujours autoriser »
             from remote.server import permrules
+            if "auto_admin" in b:   # 2.31 : « Auto admin » : la liste rouge passe sans demander ; l'activer demande le code PIN
+                if b.get("auto_admin"):
+                    key = f"admin|{login}|{self.ip()}"
+                    if auth.rate_limited(key):
+                        return J({"error": "trop d'essais, réessayez dans 15 min"}, 429)
+                    if not auth.check_pin(str(b.get("pin") or "")):
+                        auth.note_failure(key)
+                        auth.audit("auto-admin-pin-faux", login=login, ip=self.ip())
+                        return J({"error": "code PIN incorrect"}, 403)
+                return J(permrules.set_auto_admin(bool(b.get("auto_admin")), login))
             if "auto_all" in b:
                 permrules.set_auto_all(bool(b.get("auto_all")), login)
             if b.get("remove"):
@@ -1763,7 +1816,7 @@ def main():
             h = sessions.history(rid[4:], 1)
             return "running" if h and h.get("active") else "done"
         r = runs.RUNS.get(rid)
-        return None if r is None else "done" if r.meta.get("queue_seen") else "running"
+        return None if r is None else "done" if r.meta.get("queue_seen") else "idle" if runs.idle(r) else "running"
 
     def blocked(it):
         body = it.get("body") or {}
@@ -1774,7 +1827,14 @@ def main():
             acct = None
         return quota.blocked(model, acct.id if acct else None)
     resume.STARTER, resume.BUSY, resume.STATE, resume.BLOCKED = queued_turn, runs.running_for, turn_state, blocked
-    resume.INJECT = injected_turn
+    resume.INJECT, resume.IDLE, resume.HOLD = injected_turn, runs.idle, updater.between_turns
+    def late_tell(x, msg):   # 2.31 : accord donné après coup : dans le tour en cours, sinon dans un nouveau tour de la même conversation
+        live = runs.running_for(x["session"])
+        if live and runs.inject(live, msg):
+            return
+        resume.add_message({"session_id": x["session"], "cwd": x.get("cwd"), "agent": x.get("agent"), "model": x.get("model"), "effort": x.get("effort"), "message": msg},
+                           "at", (resume._now() + resume.dt.timedelta(seconds=2)).isoformat(), title="Accord donné après coup", login=x.get("login"), note="accord donné après coup")
+    late.TELL = late_tell
     resume.NOTIFY = lambda title, text, sid: push.notify(title + " · " + me_name(), text[:200], f"/#/chat/{sid or ''}", kind="done")
     voicehub.background()   # listes de modèles relues une fois par jour, mises à jour des voix installées (2.19.0)
     def _artifacts_watch():   # 2.24 : garder la copie des artefacts tant que leurs fichiers existent encore

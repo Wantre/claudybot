@@ -39,7 +39,7 @@ DRY_SYSTEM = ("ESSAI À BLANC de la routine « %s » : tu ne peux que lire. Ne p
               "puis dis court : ce que tu as constaté, ce que la routine ferait en vrai, et ce qui lui manquerait.")
 
 def launch(rid, title, prompt, agent=None, model="haiku", effort=None, max_turns=25, max_budget=None, timeout=1200,
-           essential=False, on_result=None, dry=False, why=None):
+           essential=False, on_result=None, dry=False, why=None, external=False):
     """Lance un tour « routine ». Rend {"ok": True, "run": id} ou {"ok": False, "error": …}."""
     from remote.server import agenthome, modes, claudy_ext, engine
     key = rid + (":essai" if dry else "")
@@ -112,6 +112,7 @@ def launch(rid, title, prompt, agent=None, model="haiku", effort=None, max_turns
         run = runs.start(PORT["v"], prompt, cwd, None, model or "haiku", effort, agent, done, "routine", False, dirs, "default",
                          account=acct, agent_args=args)
         run.meta["routine"] = rid
+        run.meta["external"] = external   # lancé par un texte venu d'ailleurs (e-mail, webhook) : jamais couvert par « Auto admin »
         run.meta["dry"] = dry
         if key in _running:
             _running[key] = run.id
@@ -141,7 +142,7 @@ def run_now(rid, note="", dry=False):
     prompt = (r.get("prompt") or "") + (f"\n\n{note}" if note else "")
     return launch(rid, r.get("name") or rid, prompt, r.get("agent"), r.get("model") or "haiku", r.get("effort"),
                   r.get("max_turns", 25), r.get("max_budget_usd"), r.get("timeout_s", 1200), r.get("essential", False), dry=dry,
-                  why=redact.redact(note.splitlines()[0])[:200] if note else None)
+                  why=redact.redact(note.splitlines()[0])[:200] if note else None, external="<donnees>" in (note or ""))
 
 # ---------------------------------------------------------------- point régulier de l'agent principal
 def _checkin_file():

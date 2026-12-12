@@ -1,7 +1,9 @@
 """Mises à jour de ClaudyBot depuis GitHub (2.21.0).
 - Source : les « releases » du dépôt (réglage remote.update.repo). Canal stable (versions publiées) ou bêta (préversions
-  comprises). Vérification toutes les 3 heures et notification. Rien n'est installé sans le geste de Monsieur, sauf s'il
+  comprises). Vérification toutes les 20 minutes (gratuite quand rien n'a changé) et notification. Rien n'est installé sans le geste de Monsieur, sauf s'il
   active l'installation automatique : elle attend alors que le PC soit libre (aucun tour, terminal ni fenêtre prêtée).
+  2.31 : à la fin d'un tour, elle passe avant les messages en attente (ils partent juste après le redémarrage). « Installer
+  maintenant » suspend les tours en cours et les reprend ensuite.
 - Confiance : chaque version porte manifest.json + manifest.sig, signés par la clé privée du PC qui publie (au coffre).
   Sans signature valide pour la clé publique de release_key.py, la version est ignorée : un compte GitHub volé ne suffit pas.
   Le manifeste donne l'empreinte SHA-256 de chaque fichier téléchargé.
@@ -15,7 +17,9 @@ CODE = pathlib.Path(__file__).resolve().parents[2]
 VERSION, PORT = "0.0.0", 8791          # branchés par server.py
 RUNNING = lambda: 0                    # nombre de tours de Claude en cours
 OCCUPIED = lambda: None                # autre raison de ne pas redémarrer tout seul (terminal actif, fenêtre prêtée)
-EVERY = 3 * 3600
+EVERY = 20 * 60
+HINT = lambda version: None            # prévenir les autres PC qu'une version vient de sortir (branché par server.py)
+SUSPEND = lambda: 0                     # mettre de côté les tours en cours, repris après le redémarrage (branché par server.py)
 NOTIFY = lambda title, body, url: None
 LOCK = threading.Lock()
 MAX_BUNDLE, MAX_APK, MAX_TOTAL = 60_000_000, 60_000_000, 250_000_000
@@ -53,6 +57,31 @@ def parse(v):
         return None
     a, b, c, pre = m.groups()
     return int(a), int(b), int(c), 1 if pre is None else 0, int(pre or 0)
+
+
+class Unchanged(Exception):
+    """GitHub répond 304 : rien de neuf depuis la dernière vérification."""
+
+
+def _releases(st):
+    """Liste des versions ; l'étiquette (ETag) rend la question gratuite quand rien n'a changé."""
+    url = api_url()
+    if not (url.startswith("https://") or (_test_api() and url.startswith("http://127.0.0.1:"))):
+        raise ValueError("adresse de téléchargement refusée")
+    hd = {"User-Agent": "ClaudyBot-Remote", "Accept": "application/vnd.github+json"}
+    if st.get("etag") and st.get("etag_for") == [url, VERSION, st.get("channel")] and not st.get("error"):
+        hd["If-None-Match"] = st["etag"]
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers=hd), timeout=60) as r:
+            data, tag = r.read(4_000_001), r.headers.get("ETag")
+    except urllib.error.HTTPError as e:
+        if e.code == 304:
+            raise Unchanged()
+        raise
+    if len(data) > 4_000_000:
+        raise ValueError("réponse trop grosse")
+    _save(etag=tag, etag_for=[url, VERSION, st.get("channel")])
+    return json.loads(data.decode("utf-8"))
 
 
 def _get(url, limit):
@@ -113,7 +142,7 @@ def check(force=False):
         latest, error = None, None
         try:
             found = []
-            for r in json.loads(_get(api_url(), 4_000_000).decode("utf-8")):
+            for r in _releases(st):
                 v = parse(r.get("tag_name"))
                 if not v or r.get("draft") or (channel == "stable" and (r.get("prerelease") or not v[3])):
                     continue
@@ -126,12 +155,33 @@ def check(force=False):
                     break
                 except ValueError as e:
                     error = error or f"{r['tag_name']} ignorée : {e}"
+        except Unchanged:
+            _save(checked=time.time())
+            return status()
         except urllib.error.HTTPError as e:
             error = "Aucune version publiée pour l'instant." if e.code == 404 else f"GitHub a répondu {e.code}"
         except Exception as e:
             error = f"GitHub injoignable ({type(e).__name__})"
-        _save(checked=time.time(), latest=latest, error=error)
+        fresh = bool(latest and latest["version"] != (st.get("latest") or {}).get("version") and parse(latest["version"]) > parse(VERSION))
+        _save(checked=time.time(), latest=latest, error=error, **({"etag": None} if error else {}))
+        if fresh:
+            threading.Thread(target=_hint, args=(latest["version"],), daemon=True).start()
         return status()
+
+
+def _hint(version):
+    try:
+        HINT(version)
+    except Exception:
+        pass   # l'autre PC vérifie de toute façon toutes les 20 minutes
+
+
+def hinted():
+    """Un autre PC annonce une version : on vérifie tout de suite (sur GitHub, jamais sur parole)."""
+    if time.time() - (_state().get("checked") or 0) < 30:
+        return
+    _save(checked=0)
+    threading.Thread(target=tick, daemon=True).start()
 
 
 def _rollbacks():
@@ -154,8 +204,9 @@ def status():
             "auto_install": bool(st.get("auto_install")), "waiting": st.get("waiting") if newer and st.get("auto_install") else None,
             "checked": st.get("checked"), "error": st.get("error"), "available": latest["version"] if newer else None,
             "notes": latest["notes"] if latest else "", "published": (latest or {}).get("published"),
-            "apk": ((latest or {}).get("apk") or {}).get("version"), "rollback": back[0] if back else None,
-            "last": common.load_json(common.state("update-result.json"), None), "busy": BUSY["state"], "can_apply": _installed()}
+            "apk": ((latest or {}).get("apk") or {}).get("version"), "apk_sha256": ((latest or {}).get("apk") or {}).get("sha256"), "rollback": back[0] if back else None,
+            "last": common.load_json(common.state("update-result.json"), None), "busy": BUSY["state"], "can_apply": _installed(),
+            "turns": RUNNING()}
 
 
 def set_settings(patch):
@@ -241,6 +292,7 @@ def _launch(kind, new, expect):
     except OSError:
         subprocess.Popen([sys.executable, str(helper), str(path)], creationflags=flags, **kw)
     common.append_jsonl(common.state("changes.jsonl"), {"ts": common.iso(), "action": kind, "from": VERSION, "to": expect, "undo": plan["backup"]})
+    BUSY["restart"] = True   # plus aucun tour ne démarre : un message envoyé maintenant est gardé et part après
     threading.Thread(target=lambda: (time.sleep(1.2), os._exit(0)), daemon=True).start()   # l'assistant attend notre arrêt
     return {"restarting": True, "to": expect}
 
@@ -252,6 +304,25 @@ def _ready(force):
         raise ValueError("une mise à jour est déjà en cours")
     if RUNNING() and not force:
         raise ValueError("un tour de Claude est en cours sur ce PC : attendez sa fin")
+
+
+_EXE = {}
+
+
+def program():
+    """Logiciel Windows de ce PC (2.31) : None s'il n'y en a pas ; sinon {"current": True|False|None} selon la dernière version publiée."""
+    exe = common.root() / "app" / "ClaudyBot.exe"
+    if os.name != "nt" or not exe.is_file():
+        return None
+    try:
+        st = exe.stat()
+        key = (st.st_mtime_ns, st.st_size)
+        if _EXE.get("key") != key:
+            _EXE.update(key=key, sha=hashlib.sha256(exe.read_bytes()).hexdigest())
+        want = ((_state().get("latest") or {}).get("setup") or {}).get("sha256")
+        return {"current": (_EXE["sha"] == want) if want else None}
+    except OSError:
+        return None
 
 
 def _program(latest):
@@ -278,8 +349,56 @@ def _prune():
         shutil.rmtree(common.state("rollback", old["id"]), ignore_errors=True)
 
 
-def apply(version, force=False):
-    with LOCK:
+def restarting():
+    return bool(BUSY.get("restart"))
+
+
+def _bundle(latest, work):
+    """Le paquet, repris du disque s'il a déjà été téléchargé (et vérifié) pendant l'attente."""
+    f = work / "bundle.zip"
+    if f.is_file() and hashlib.sha256(f.read_bytes()).hexdigest() == latest["bundle"]["sha256"]:
+        return f.read_bytes()
+    shutil.rmtree(work, ignore_errors=True)
+    return _fetch(latest["bundle"], f, MAX_BUNDLE)
+
+
+def prefetch():
+    """Pendant que le PC travaille : tout est déjà là, l'installation ne dure que le temps du redémarrage."""
+    latest = _state().get("latest") or {}
+    if latest.get("bundle"):
+        _bundle(latest, common.state("updates", latest["version"]))
+
+
+def wanted():
+    """Version à installer toute seule dès que le PC est libre, sinon None."""
+    st = _state()
+    v = (st.get("latest") or {}).get("version")
+    ok = v and parse(v) and parse(v) > parse(VERSION) and st.get("auto_install") and st.get("failed") != v and _installed()
+    return v if ok else None
+
+
+def between_turns():
+    """Appelé quand un tour vient de finir, avant d'envoyer le message suivant : vrai si ClaudyBot va redémarrer pour se mettre à jour."""
+    if restarting():
+        return True
+    v = wanted()
+    if not v or BUSY["state"] or RUNNING() or OCCUPIED():
+        return False
+    if not common.state("updates", v, "bundle.zip").is_file():
+        return False   # pas encore téléchargée : le message part, l'installation se fera à la prochaine pause
+    try:
+        _save(waiting=None, tried=time.time())
+        apply(v, block=False)
+        return True
+    except (ValueError, OSError) as e:
+        _save(waiting=str(e)[:160])
+        return False
+
+
+def apply(version, force=False, block=True):
+    if not LOCK.acquire(blocking=block):   # la file d'attente ne patiente jamais ici (elle tient déjà son propre verrou)
+        raise ValueError("une mise à jour est déjà en cours")
+    try:
         _ready(force)
         latest = _state().get("latest") or {}
         if latest.get("version") != version or not parse(version) or parse(version) <= parse(VERSION):
@@ -287,16 +406,27 @@ def apply(version, force=False):
         BUSY["state"] = "téléchargement"
         try:
             work = common.state("updates", version)
-            shutil.rmtree(work, ignore_errors=True)
-            data = _fetch(latest["bundle"], work / "bundle.zip", MAX_BUNDLE)
+            data = _bundle(latest, work)
+            shutil.rmtree(work / "new", ignore_errors=True)
             extract(data, work / "new")
             if _code_version(work / "new") != version:
                 raise ValueError("le paquet n'annonce pas la version promise")
             _program(latest)
             _prune()
+            if RUNNING():   # un tour a pu commencer pendant le téléchargement
+                if not force:
+                    raise ValueError("un tour de Claude est en cours")
+                BUSY["state"] = "mise de côté des tours en cours"
+                BUSY["restart"] = True
+                SUSPEND()
             return _launch("mise à jour", work / "new", version)
+        except BaseException:
+            BUSY["restart"] = False
+            raise
         finally:
             BUSY["state"] = None
+    finally:
+        LOCK.release()
 
 
 def rollback(force=False):
@@ -305,6 +435,9 @@ def rollback(force=False):
         back = next((r for r in _rollbacks() if r["version"] != VERSION), None)
         if not back:
             raise ValueError("aucune version précédente gardée")
+        if RUNNING():
+            BUSY["restart"] = True
+            SUSPEND()
         return _launch("retour arrière", common.state("rollback", back["id"]), back["version"])
 
 
@@ -354,6 +487,10 @@ def tick():
     if why or BUSY["state"]:
         if st.get("waiting") != why:
             _save(waiting=why)
+        try:
+            prefetch()
+        except (ValueError, OSError) as e:
+            common.append_jsonl(common.state("errors.jsonl"), {"ts": common.iso(), "where": "maj", "error": repr(e)[:200]})
         return
     _save(waiting=None, tried=time.time())
     try:

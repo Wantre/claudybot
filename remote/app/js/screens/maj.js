@@ -29,10 +29,12 @@ export async function render(root, { setBar }) {
     slot.innerHTML = `<section class="card mj-pc"><header><b>${esc(p.name)}</b><span class="tag ${s.available ? "warn" : "ok"}">${s.available ? "Version " + esc(s.available) + " prête" : "Version " + esc(s.current)}</span></header>
       <p class="note">${s.error ? esc(s.error) : s.checked ? "Vérifié " + esc(when(s.checked * 1000)) + "." : "Pas encore vérifié."} Installée : ${esc(s.current)}.</p>${last}
       ${s.available && s.notes ? `<details><summary>Ce qui change</summary><p class="mj-notes">${esc(s.notes)}</p></details>` : ""}
+      ${s.program ? `<p class="note mj-prog">${s.program.current === true ? "Logiciel Windows : à jour." : s.program.current === false ? "Logiciel Windows : ancienne version, remplacée à la prochaine mise à jour." : "Logiciel Windows : version inconnue."}</p>` : ""}
       ${s.waiting ? `<p class="note">Installation en attente : ${esc(s.waiting)}.</p>` : ""}
+      ${s.available && s.turns ? `<p class="note mj-turns">${s.turns === 1 ? "1 conversation en cours : l'installation attend sa fin. « Installer maintenant » la met de côté, installe, puis elle reprend toute seule." : `${s.turns} conversations en cours : l'installation attend leur fin. « Installer maintenant » les met de côté, installe, puis elles reprennent toutes seules.`}</p>` : ""}
       ${s.can_apply && s.auto_install !== undefined ? `<label class="mj-auto"><input type="checkbox" data-auto ${s.auto_install ? "checked" : ""}><span><b>Mettre à jour automatiquement</b><small>Dès qu'une version sort et que rien ne tourne. Retour arrière automatique si elle ne démarre pas.</small></span></label>` : ""}
       <div class="seg small" role="radiogroup" aria-label="Canal de ${esc(p.name)}">${[["stable", "Stable"], ["beta", "Bêta"]].map(([v, n]) => `<button type="button" role="radio" aria-checked="${s.channel === v}" class="${s.channel === v ? "on" : ""}" data-ch="${v}">${n}</button>`).join("")}</div>
-      <div class="art-acts">${s.available && s.can_apply ? `<button type="button" class="btn small primary" data-go>${icon("download")}Installer ${esc(s.available)}</button>` : ""}
+      <div class="art-acts">${s.available && s.can_apply ? `<button type="button" class="btn small primary" data-go>${icon("download")}${s.turns ? "Installer maintenant" : "Installer " + esc(s.available)}</button>` : ""}
         <button type="button" class="btn small ghost" data-check>${icon("refresh")}Vérifier</button>
         ${s.rollback && s.can_apply ? `<button type="button" class="btn small ghost" data-back>${icon("back")}Revenir à ${esc(s.rollback.version)}</button>` : ""}</div></section>`;
     $("[data-check]", slot).onclick = async (e) => { e.currentTarget.disabled = true; haptic(6); try { await api.sys.updateAct("check", {}, pc); } catch (err) { toast(err.message, { kind: "err" }); } card(slot, p); };
@@ -44,7 +46,10 @@ export async function render(root, { setBar }) {
     };
     $$("[data-ch]", slot).forEach((b) => (b.onclick = async () => { haptic(4); try { await api.sys.updateAct("settings", { channel: b.dataset.ch }, pc); await api.sys.updateAct("check", {}, pc); } catch (err) { toast(err.message, { kind: "err" }); } card(slot, p); }));
     const run = async (act, body, target, text) => {
-      if (!(await confirmSheet({ title: text, text: `ClaudyBot redémarre sur ${p.name} (moins d'une minute). Si la version ne démarre pas, l'actuelle est remise toute seule.`, ok: "Continuer" }))) return;
+      const busy = !s.turns ? "" : s.turns === 1 ? "1 conversation en cours est mise de côté, puis reprend toute seule." : `${s.turns} conversations en cours sont mises de côté, puis reprennent toutes seules.`;
+      const base = `ClaudyBot redémarre sur ${p.name} (moins d'une minute). Si la version ne démarre pas, l'actuelle est remise toute seule.`;
+      if (!(await confirmSheet({ title: text, text: busy ? `${base} ${busy}` : base, ok: s.turns ? "Installer maintenant" : "Continuer" }))) return;
+      if (s.turns) body = { ...body, force: true };
       try { await api.sys.updateAct(act, body, pc); } catch (err) { return toast(err.message, { kind: "err" }); }
       slot.innerHTML = `<section class="card mj-pc"><header><b>${esc(p.name)}</b><span class="tag warn">Redémarrage…</span></header>${skeleton(1, "line")}</section>`;
       for (let i = 0; i < 45 && root.isConnected; i++) {
@@ -59,18 +64,30 @@ export async function render(root, { setBar }) {
     };
     const go = $("[data-go]", slot); if (go) go.onclick = () => run("apply", { version: s.available }, s.available, `Installer la version ${s.available} ?`);
     const back = $("[data-back]", slot); if (back) back.onclick = () => run("rollback", {}, s.rollback.version, `Revenir à la version ${s.rollback.version} ?`);
-    if (p.self) apk(s);
+    if (p.self) apk(s, p);
   }
 
   function apk(s) {
     const box = $("#apk", root), here = apkHere();
     if (!s.apk) { box.innerHTML = ""; return; }
-    const need = !here || newer(s.apk, here);
+    const need = !here || newer(s.apk, here), inApp = !!(here && window.CBNative?.installApk && s.apk_sha256);
+    const phones = (s.phones || []).map((t) => `<li><span>${esc(t.name)}</span><span class="tag ${newer(s.apk, t.apk) ? "warn" : "ok"}">${esc(t.apk)}${newer(s.apk, t.apk) ? " · " + esc(s.apk) + " disponible" : " · à jour"}</span></li>`).join("");
     box.innerHTML = `<h2 class="group">Application Android</h2><section class="card mj-pc"><header><b>${here ? "Installée : " + esc(here) : "Publiée : " + esc(s.apk)}</b><span class="tag ${here && need ? "warn" : "ok"}">${here ? (need ? "Version " + esc(s.apk) + " prête" : "À jour") : "APK"}</span></header>
-      ${need ? `<p class="note">Android vous demandera de confirmer l'installation. Ouvrez le fichier téléchargé.</p><div class="art-acts"><button type="button" class="btn small primary" data-apk>${icon("download")}Télécharger l'application ${esc(s.apk)}</button></div>` : ""}</section>`;
+      ${need ? `<p class="note" id="apk-st" role="status">${inApp ? "ClaudyBot télécharge la mise à jour, contrôle son empreinte, puis Android l'installe. Il peut demander une confirmation, surtout la première fois." : "Android vous demandera de confirmer l'installation. Ouvrez le fichier téléchargé."}</p><div class="art-acts"><button type="button" class="btn small primary" data-apk>${icon("download")}${inApp ? `Mettre à jour maintenant (${esc(s.apk)})` : `Télécharger l'application ${esc(s.apk)}`}</button></div>` : ""}
+      ${phones ? `<details class="mj-phones" ${here ? "" : "open"}><summary>Téléphones vus par ce PC</summary><ul class="mj-list">${phones}</ul></details>` : ""}</section>`;
+    const st = (t) => { const n = $("#apk-st", box); if (n) n.textContent = t; };
+    window.__cbInstall = (o) => {
+      if (!root.isConnected) { window.__cbInstall = null; return; }
+      st(o.text || "");
+      const b = $("[data-apk]", box);
+      if (b) b.disabled = o.state !== "error" && o.state !== "ok" && o.state !== "permission";
+      if (o.state === "error") toast(o.text, { kind: "err" });
+      else if (o.state === "ok") toast(o.text);
+    };
     const b = $("[data-apk]", box);
     if (b) b.onclick = () => {
       const url = new URL("/api/update/apk", location.origin).href;
+      if (inApp) { b.disabled = true; st("Téléchargement…"); window.CBNative.installApk(url, s.apk_sha256, s.apk); return; }
       if (window.CBNative?.download) { window.CBNative.download(url, "ClaudyBot.apk"); toast("Téléchargement lancé."); } else location.href = url;
     };
   }
