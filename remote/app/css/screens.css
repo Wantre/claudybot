@@ -321,7 +321,6 @@
 .lim-models { padding: 6px 14px; list-style: none; margin: 0; }
 
 /* ---- Bureau (≥ 1000 px) : barre latérale, contenu centré. Même interface, mêmes composants. */
-.tab.desk { display: none; }
 @media (min-width: 1000px) {
   :root { --side-w: 264px; }
   body::before { display: none; }
@@ -341,7 +340,6 @@
   .tab:hover { background: color-mix(in oklab, var(--paper-3) 70%, transparent); }
   .tab-ic { width: 26px; height: 26px; border-radius: 9px; background: none !important; }
   .tab.on { background: var(--terra-soft); color: var(--terra-ink); } .tab.on .tab-ic { color: var(--terra-ink); }
-  .tab.desk { display: flex; } .tab.desk:first-of-type { margin-top: 0; }
   .tab[data-tab="limites"] { margin-top: 14px; border-top: 1px solid var(--line-2); border-radius: 0 0 14px 14px; padding-top: 2px; }
   .scroll { padding: 8px 40px 56px; }
   #app.no-tabs .scroll { padding-bottom: 56px; }
@@ -740,6 +738,7 @@ button.task-main:focus-visible { outline: 2px solid var(--terra); outline-offset
 .bar-group .bar-model { margin-left: 6px; }
 .perm.ask h2 { font-size: 1.06rem; line-height: 1.35; overflow-wrap: anywhere; }
 .perm.ask > .ask-cmd { margin: 12px 0 0; max-height: 164px; overflow: auto; padding: 0 2px; border: 10px solid var(--paper-3); border-radius: 14px; background: var(--paper-3); position: relative; font-size: 12px; line-height: 18px; }
+.ask-note { margin: 12px 0 0; font-size: var(--fs-sm); line-height: 1.5; color: var(--ink-2); overflow-wrap: anywhere; }
 .ask-cmd code { font: 500 12px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); background: none; padding: 0; }
 .perm.ask.decided .ask-opts { display: none; }
 .cb-ctx-chip i, :root[data-theme="dark"] .cb-ctx-chip i { background: color-mix(in oklab, var(--ink) 18%, transparent); }

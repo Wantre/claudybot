@@ -22,7 +22,7 @@ const SHAPE = {
 export const shapeSVG = (id, size = 18) => `<svg class="pshape" viewBox="0 0 24 24" width="${size}" height="${size}" fill="currentColor" aria-hidden="true" focusable="false">${SHAPE[id] || SHAPE.discussion}</svg>`;
 export const profile = () => PROFILES.find((p) => p.id === settings.profile) || PROFILES[0];
 
-/** Ordre des onglets : Tableau, l'espace du profil, puis les autres (les 5 premiers forment la barre du téléphone). */
+/** Ordre des onglets : Tableau, l'espace du profil, puis les autres (les 5 premiers sont visibles d'emblée sur téléphone, le reste en faisant glisser la barre). */
 export function tabOrder(TABS) {
   const p = profile(), home = TABS[0], lead = [...p.tab, "prof"];
   const pool = ["conversations", "agents", "projets", "taches"].filter((id) => id !== p.tab[0]).map((id) => TABS.find((t) => t[0] === id)).filter(Boolean);

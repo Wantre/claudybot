@@ -37,7 +37,7 @@ export function askCard(p, { onDone, compact } = {}) {
   const opts = Array.isArray(d.options) ? d.options : [];
   const c = el(`<div class="perm ask ${compact ? "compact" : ""}" data-ask="${esc(d.id)}">
     <div class="perm-head"><span class="perm-ic">${icon("chat")}</span><div><p class="eyebrow">${who} vous demande</p><h2>${esc(d.question || "")}</h2></div></div>
-    ${d.detail ? `<pre class="ask-cmd" tabindex="0"><code>${esc(d.detail)}</code></pre>` : ""}
+    ${!d.detail ? "" : d.plain ? `<p class="ask-note">${esc(d.detail)}</p>` : `<pre class="ask-cmd" tabindex="0"><code>${esc(d.detail)}</code></pre>`}
     ${d.red ? `<p class="perm-red">${icon("alert")}<span>${esc(d.red)} : toujours demandé, même avec « Tout autoriser ».</span></p>` : ""}
     <div class="ask-opts" role="group">${opts.map((o, i) => `<button type="button" class="chip-opt" data-o="${i}" aria-pressed="false">${esc(o)}</button>`).join("")}</div>
     ${d.custom || !opts.length ? `<label class="ask-field"><span class="sr-only">Réponse libre</span><input name="free" maxlength="2000" placeholder="${opts.length ? "Ou répondre autrement…" : "Votre réponse"}"></label>` : ""}

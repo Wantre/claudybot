@@ -20,18 +20,19 @@
 
 > Independent project, not affiliated with Anthropic. "Claude" and "Claude Code" are Anthropic trademarks. ClaudyBot drives the official `claude` tool already installed and signed in on your PC; it bypasses no limit. The app is available in English, French and Spanish. Screenshots show sample data.
 
-## New in 2.28
+## New in 2.33
 
-Write now, send later; keep cards and passwords in a vault; take the copilot out of the app.
+Dictate your ideas, let the phone listen to a meeting, follow Claude’s work in pictures, and put a page online in two taps.
 
-<table><tr><td width="260" valign="top"><img src="docs/media/tel-partout.webp" alt="The copilot bar on top of another app, with Claude’s reply (French interface)." width="240"></td><td valign="top">
+<table><tr><td width="260" valign="top"><img src="docs/media/tel-idees.webp" alt="Dictating ideas inside a conversation: Claude points out what is missing while you talk (French interface)." width="240"></td><td valign="top">
 <ul>
-<li><b>Copilot everywhere</b>: During a call, “Continue outside ClaudyBot”: talk, take notes and screenshots from a website, a game or another project.</li>
-<li><b>Send later</b>: Long-press “Send”: after the current reply, when your quota resets, or at a time you pick.</li>
-<li><b>Quota reached, nothing lost</b>: The PC keeps the message and sends it by itself. Until it has gone, you can edit or delete it.</li>
-<li><b>Personal vault</b>: Logins, payment cards, addresses, IBAN, Wi-Fi and notes, encrypted on the PC and never sent to Claude.</li>
-<li><b>Draw on an image</b>: Tap an attached image and mark it up: it replaces the original in the conversation.</li>
-<li><b>Share a project</b>: Send the GitHub link or invite named accounts, with your PIN.</li>
+<li><b>Meetings</b>: Put the phone on the table: it listens, then Claude returns the summary, decisions, actions, open questions and sources you can check. Everything can be reread, corrected and found again.</li>
+<li><b>Dictated ideas</b>: Talk freely inside the conversation. Claude splits your ideas, adds its own suggestions separately and files them by project in the Notes screen.</li>
+<li><b>Claude suggests while you talk</b>: During pauses it says out loud what you had not thought of. Keep it or skip it.</li>
+<li><b>Images in the thread</b>: What Claude looks at or produces shows up directly in the conversation, as in the Claude app.</li>
+<li><b>Task list always in view</b>: Above the message field: the current task, folded or unfolded, and the plan in your artifacts.</li>
+<li><b>Public pages</b>: Put an artifact online for free, on GitHub Pages or without an account. Nothing leaves without your approval, and a key found in the page stops everything.</li>
+<li><b>Easier to read on a phone</b>: Tables that scroll without broken words, and a bottom bar that slides to more sections.</li>
 </ul>
 </td></tr></table>
 
@@ -45,9 +46,13 @@ The same interface on phone and desktop: the running turn, your conversations, y
 
 <table>
 <tr><td width="240" valign="top"><img src="docs/media/tel-conversation.webp" alt="Pick up a conversation" width="220"></td><td valign="top">
-<h3>Pick up a conversation</h3><p>The same conversations as in Claude Code, streamed live.</p><ul><li>Thinking, commands and files folded into one line.</li><li>Per-turn diff: accept, undo, comment a line.</li><li>Fork, resume, plan mode, Stop button.</li><li>Maps, tables, HTML and SVG previews, downloadable files.</li></ul></td></tr>
+<h3>Pick up a conversation</h3><p>The same conversations as in Claude Code, streamed live.</p><ul><li>Thinking, commands and files folded into one line.</li><li>Per-turn diff: accept, undo, comment a line.</li><li>Fork, resume, plan mode, Stop button.</li><li>Images Claude saw or produced and the task list, with nothing to open.</li><li>Maps, tables readable on a phone, HTML and SVG previews, downloadable files.</li></ul></td></tr>
 <tr><td width="240" valign="top"><img src="docs/media/tel-appel.webp" alt="Call, show, let it act" width="220"></td><td valign="top">
 <h3>Call, show, let it act</h3><p>Talk to Claude while it works, and show it what you see.</p><ul><li>Shared screen, marked-up screenshots or photo, inside ClaudyBot or on top of your apps.</li><li>Notes mode by voice (French commands: « mode notes », « fin des notes »), or with one tap.</li><li>PC or phone lent with your PIN for a limited time; every gesture is asked, unless you choose free mode.</li><li>Hanging up returns everything.</li></ul></td></tr>
+<tr><td width="240" valign="top"><img src="docs/media/tel-reunion.webp" alt="Leave the phone on the table during a meeting" width="220"></td><td valign="top">
+<h3>Leave the phone on the table during a meeting</h3><p>It listens, you take part. The report is waiting at the end.</p><ul><li>Summary, decisions, actions with owner and date, questions left open.</li><li>Each line links to the passage where it was said; sources come from a real web search.</li><li>One tap sets a marker, even from the notification with the screen off.</li><li>No sound is kept: only the text, on your PC.</li></ul></td></tr>
+<tr><td width="240" valign="top"><img src="docs/media/tel-idees.webp" alt="Dictate your ideas" width="220"></td><td valign="top">
+<h3>Dictate your ideas</h3><p>Talk freely, Claude files them.</p><ul><li>One note per idea, in the right project, with his own suggestions kept apart.</li><li>Suggestions said out loud during your pauses, if you want them.</li><li>A note can become a task, or work handed to Claude.</li></ul></td></tr>
 <tr><td width="240" valign="top"><img src="docs/media/tel-editeur.webp" alt="Mark up a screenshot" width="220"></td><td valign="top">
 <h3>Mark up a screenshot</h3><p>Circle, point, blur before sending.</p><ul><li>Button, “+” menu or /capture.</li><li>Password and banking windows are blacked out by the Windows and Android apps.</li><li>A description of your marks goes with the image.</li></ul></td></tr>
 <tr><td width="240" valign="top"><img src="docs/media/tel-permission.webp" alt="Allow, or deny" width="220"></td><td valign="top">
@@ -63,7 +68,7 @@ The same interface on phone and desktop: the running turn, your conversations, y
 <tr><td width="240" valign="top"><img src="docs/media/tel-agents.webp" alt="Your own agents" width="220"></td><td valign="top">
 <h3>Your own agents</h3><p>Each with its instructions, avatar, model, tools and memory.</p><ul><li>Agent studio, evaluations and rollback.</li><li>Groups of 2 to 6 agents and @ mentions.</li><li>A dedicated browser per agent, with live view: passwords and payments stay yours.</li></ul></td></tr>
 <tr><td width="240" valign="top"><img src="docs/media/tel-routines.webp" alt="Let the PC work without you" width="220"></td><td valign="top">
-<h3>Let the PC work without you</h3><p>Routines on a schedule or on an event.</p><ul><li>Time, file change, webhook, end of a turn, PC online, incoming e-mail.</li><li>Read-only dry run, history, rollback.</li><li>A task board you can hand to Claude.</li></ul></td></tr>
+<h3>Let the PC work without you</h3><p>Routines on a schedule or on an event.</p><ul><li>Autonomous missions: one goal, one duration; Claude chains the turns, then checks his work.</li><li>Time, file change, webhook, end of a turn, PC online, incoming e-mail.</li><li>Read-only dry run, history, rollback.</li><li>A task board you can hand to Claude.</li></ul></td></tr>
 <tr><td width="240" valign="top"><img src="docs/media/tel-memoire.webp" alt="A memory you control" width="220"></td><td valign="top">
 <h3>A memory you control</h3><p>What Claude reads again each session, visible and editable.</p><ul><li>Profile, rules, preferences, projects.</li><li>List or map, and a search across conversations, files and logs.</li></ul></td></tr>
 <tr><td width="240" valign="top"><img src="docs/media/tel-appareils.webp" alt="Run your machines" width="220"></td><td valign="top">
@@ -77,7 +82,7 @@ The same interface on phone and desktop: the running turn, your conversations, y
 | **Voice** | Dictation in the message field · Hands-free call while Claude works · Open models on the PC, or online voices · One voice per agent |
 | **Extensions** | Marketplace plugins, scanned before install · MCP connectors and your Claude account connectors · Skills: install from a link, enable, edit · Duel: two models side by side |
 | **Everyday** | Ctrl K palette and six profiles · “While you were away” · Drafts kept, offline send queue · Ephemeral conversations |
-| **Files** | Viewer: text, image, PDF, Word, Excel, PowerPoint · Tap passages to quote them to Claude · Versioned artifacts on your network · Search by meaning with Ollama, optional |
+| **Files** | Viewer: text, image, PDF, Word, Excel, PowerPoint · Tap passages to quote them to Claude · Versioned artifacts on your network · Pages put online for free, with your approval, and withdrawable · Search by meaning with Ollama, optional |
 | **Upkeep** | Signed updates from GitHub, with rollback · Health of each PC, trace of each turn, audit log · Watches Claude Code release notes |
 | **Secrets** | Forms the AI never sees · Windows credential store · Secrets masked in logs and for guests |
 
@@ -165,6 +170,7 @@ ClaudyBot runs commands on your machines, so it is built to stay closed.
 
 ## Known limits
 
+- A meeting report does not know who is speaking, unless a name is said. Listening to a long real meeting on a real phone has not been tried yet.
 - The Android call bar and screen sharing were tried on Google’s Android 14 emulator, not yet on a real phone; speech recognition was not tried there.
 - A game in exclusive full screen on Windows can hide the bar: pick borderless full screen.
 - Android may ask to “Allow restricted settings” for a sideloaded app before the accessibility service.

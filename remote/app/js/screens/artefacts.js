@@ -8,11 +8,12 @@ import { openArtefact, artefactURL, SOURCE } from "../artifacts.js";
 const FILTERS = [["", "Tous"], ["claude", "Claude"], ["claudybot", "ClaudyBot"], ["autres", "Ajoutés"]];
 
 export async function render(root, { setBar }) {
-  setBar({ title: "Artefacts", eyebrow: "Pages publiées", back: true, tabbar: false });
+  setBar({ title: "Artefacts", eyebrow: "Pages et documents de Claude", back: true, tabbar: false });
   root.innerHTML = `<div class="scroll"><header class="page-head"><h1 class="display">Artefacts</h1></header>
     <div class="search-wrap" role="search"><label class="search">${icon("search")}<span class="sr-only">Chercher un artefact</span><input id="aq" type="search" placeholder="Titre, projet…" autocomplete="off"></label></div>
     <div class="chips" role="toolbar" aria-label="Filtrer">${FILTERS.map(([k, n]) => `<button type="button" class="chip ${k ? "" : "on"}" data-f="${k}" aria-pressed="${!k}">${n}</button>`).join("")}
       <button type="button" class="chip" data-add>${icon("plus")}Ajouter</button>
+      <a class="chip" href="#/publiees">${icon("link")}Pages publiées</a>
       <a class="chip" href="https://claude.ai/code/artifacts" target="_blank" rel="noopener">${icon("globe")}claude.ai</a></div>
     <div id="pg">${skeleton(3, "card")}</div></div>`;
   let list = [], only = "", q = "", many = false;

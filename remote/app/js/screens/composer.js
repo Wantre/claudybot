@@ -32,7 +32,7 @@ export const SLASH = [
 const MAX_BODY = 180_000; // le serveur refuse les corps > 200 000 octets
 const MAX_ATT = 10;
 
-export function createComposer({ readOnly = false, needProject = false, onSend, onStop, onLocal, onCall = null, fixedAgent = null, ephemeral = false, sessionId = () => null, onPrefs = null }) {
+export function createComposer({ readOnly = false, needProject = false, onSend, onStop, onLocal, onCall = null, fixedAgent = null, ephemeral = false, sessionId = () => null, onPrefs = null, onIdeas = null }) {
   // fixedAgent : conversation avec un agent précis (écran Agents) — l'agent ne se change pas au milieu du fil.
   const c = el(`<form class="composer" novalidate>
     <div class="palette" id="palette" role="listbox" aria-label="Commandes" hidden></div>
@@ -43,6 +43,7 @@ export function createComposer({ readOnly = false, needProject = false, onSend, 
       <button type="button" class="ctx model" id="ctx-model"></button>
       <button type="button" class="ctx boost" id="ctx-boost" hidden></button>
       <button type="button" class="ctx" id="ctx-agent"></button>
+      ${onIdeas ? `<button type="button" class="ctx" id="ctx-ideas" aria-label="Dicter mes idées">${icon("bulb")}Idées</button>` : ""}
       <button type="button" class="ctx" id="ctx-proj" hidden></button>
       <button type="button" class="ctx eph" id="ctx-eph" hidden aria-pressed="false"></button>
       <button type="button" class="ctx loc" id="ctx-loc" hidden aria-pressed="false"></button>
@@ -336,6 +337,7 @@ export function createComposer({ readOnly = false, needProject = false, onSend, 
   };
 
   $("#ctx-model", c).onclick = () => modelSheet(ta.value, paintCtx, scope);
+  if (onIdeas) $("#ctx-ideas", c).onclick = () => { haptic(8); stopRec(); onIdeas(project); };
   $("#ctx-agent", c).onclick = () => (fixedAgent ? toast(`Conversation avec ${fixedAgent.name}.`) : agentSheet(paintCtx));
   $("#ctx-pc", c).onclick = () => pcSheet(paintCtx);
   $("#ctx-eph", c).onclick = () => { haptic(6); eph = !eph; paintCtx(); if (eph) toast("Conversation éphémère : effacée après un temps sans activité."); };

@@ -274,6 +274,11 @@ PARALLEL_PROMPT = ("""AGENTS EN PARALLÈLE : Monsieur autorise d'avance les sous
     """Quatre agents à la fois au plus ; modèle haiku pour chercher et lire, le tien pour réfléchir ou écrire ; jamais deux agents sur les mêmes fichiers. """
     """Une demande simple ou courte : fais-la toi-même. Pendant qu'ils travaillent, avance sur le reste ; relis leur travail avant de l'affirmer.""")
 
+PLAN_PROMPT = ("LISTE DES TÂCHES : Monsieur suit ton avancement dans un panneau au-dessus du champ de message. Dès qu'un travail demande trois étapes ou plus, "
+               "appelle mcp__cbremote__plan_update au tout début avec toutes les tâches (courtes, dans la langue de Monsieur, une seule « in_progress »), puis advance: true "
+               "à la fin de chaque étape, ou la liste entière si elle change. Si tu rédiges un plan, passe-le aussi dans « plan » (Markdown) : il s'ouvre dans les artefacts. "
+               "Une demande simple : pas de liste. Ne commente pas ces mises à jour dans ta réponse.")
+
 def parallel_prompt():
     try:
         from remote.server import prefs
@@ -288,7 +293,7 @@ def append_args(voice=False, profond=False, location=None, mentions=None, extra=
     mp = mention_prompt(mentions) if mentions else ""
     extra = [x for x in (extra or []) if x]
     par = "" if voice or profond else parallel_prompt()   # le Mode Profond a son propre protocole d'agents
-    parts = [RICH_PROMPT, RESEARCH_PROMPT] + ([par] if par else []) + ([SUGGEST_PROMPT] if suggest else []) + extra + ([lp] if lp else []) + ([mp] if mp else []) + ([PROTOCOL] if profond else []) + ([VOICE_PROMPT] if voice else [])
+    parts = [RICH_PROMPT, RESEARCH_PROMPT] + ([] if voice else [PLAN_PROMPT]) + ([par] if par else []) + ([SUGGEST_PROMPT] if suggest else []) + extra + ([lp] if lp else []) + ([mp] if mp else []) + ([PROTOCOL] if profond else []) + ([VOICE_PROMPT] if voice else [])
     body = "\n\n".join(parts)
     if lp or mp or extra:
         _prune_append()

@@ -18,6 +18,7 @@ export const locale = () => ({ fr: "fr-FR", en: "en-GB", es: "es-ES" })[current(
 
 // contenus écrits par une personne ou par Claude
 const MINE = ".bubble, .md:not(.ui), pre, code, .tool-arg, .grp-now, .q-card i, .ag-name, .ag-l2 > span:not(.ag-state), .convo-title, .convo-last, .task-t, .rt-d, .ag-none, .ag-name, .ag-hero-name, .ag-sec-h, .agd-name, .agd-purpose, .agd-cwd, .pc-name, .mono, .linkish, [data-nt]";
+const OURS = "figure.code > figcaption button, .route-preview, .tbl-acts";   // boutons de l'interface posés dans une réponse
 const ATTRS = ["placeholder", "aria-label", "title", "alt", "data-ok"];
 let table = null, patterns = [];
 const memo = new Map();
@@ -75,7 +76,7 @@ export function t(s) {
 function text(node) {
   const p = node.parentElement;
   // l'en-tête d'un bloc de code (Copier, Aperçu) appartient à l'interface, même au milieu d'une réponse
-  if (!p || (p.closest(MINE) && !p.closest("figure.code > figcaption button, .route-preview")) || p.closest("script, style, textarea, [contenteditable]")) return;
+  if (!p || (p.closest(MINE) && !p.closest(OURS)) || p.closest("script, style, textarea, [contenteditable]")) return;
   const out = t(node.nodeValue);
   if (out !== node.nodeValue) node.nodeValue = out;
 }

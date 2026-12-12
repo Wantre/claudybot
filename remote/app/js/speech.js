@@ -147,7 +147,8 @@ function phoneListener(lang, o) {
           else if (e.t === "error") { o.onError?.(e.text === "not-allowed" ? "Micro refusé : autorisez-le pour ClaudyBot." : e.text === "7" ? "Rien entendu." : `Écoute interrompue (${e.text}).`, e.text === "not-allowed"); end(); }
           else if (e.t === "end" && e.text !== "stop") end();   // « stop » : réponse tardive à notre propre arrêt, déjà traité
         };
-        N().speechStart(lang); return true;
+        if (o.long && typeof N().speechLong === "function") N().speechLong(lang); else N().speechStart(lang);   // 2.33 : réunion, dictée
+        return true;
       }
       if (!SR) { o.onError?.("Reconnaissance vocale indisponible sur cet appareil.", true); return false; }
       on = true; rec = new SR(); rec.lang = lang; rec.continuous = true; rec.interimResults = true;

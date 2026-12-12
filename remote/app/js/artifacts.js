@@ -85,6 +85,7 @@ export function openArtefact(a, onChange) {
       <div class="av-t"><b></b><small></small></div>
       ${a.claude_url ? `<a class="icon-btn" href="${esc(a.claude_url)}" target="_blank" rel="noopener" aria-label="Ouvrir sur claude.ai">${icon("globe")}</a>` : ""}
       ${a.session ? `<a class="icon-btn" href="#/chat/${encodeURIComponent(a.session)}" data-x="conv" aria-label="Voir la conversation">${icon("chat")}</a>` : ""}
+      ${a.viewable ? `<button type="button" class="icon-btn" data-x="pub" aria-label="Rendre publique">${icon("link")}</button>` : ""}
       <button type="button" class="icon-btn" data-x="del" aria-label="Retirer de la liste">${icon("trash")}</button></header>
     <div class="av-body"></div></div>`);
   $(".av-t b", wrap).textContent = a.title;
@@ -102,6 +103,8 @@ export function openArtefact(a, onChange) {
   const close = () => { if (!wrap.isConnected) return; wrap.remove(); $("#app").removeAttribute("inert"); removeEventListener("hashchange", close); removeEventListener("keydown", esc_); last && last.focus && last.focus(); };
   const esc_ = (e) => { if (e.key === "Escape") close(); };
   $("[data-x=close]", wrap).onclick = () => { haptic(6); close(); };
+  const pub = $("[data-x=pub]", wrap);   // 2.33 : la mettre sur Internet, chez un hébergeur gratuit
+  if (pub) pub.onclick = async () => { haptic(8); close(); (await import("./publier.js")).publishSheet(a, onChange); };
   $("[data-x=del]", wrap).onclick = async () => {
     haptic(8);
     try {

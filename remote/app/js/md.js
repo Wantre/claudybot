@@ -1,4 +1,5 @@
 // Markdown sûr (tout est échappé puis balisé), coloration légère, rendu de diff.
+import { tableHTML } from "./tables.js";
 export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 const KW = /\b(const|let|var|function|return|if|else|for|while|import|from|export|async|await|class|new|try|catch|finally|def|elif|in|not|and|or|None|True|False|null|undefined|true|false|this|self|lambda|with|as|yield|throw|raise|pass|switch|case|break|continue|echo|fi|then|do|done|sudo|npm|git|cd)\b/;
@@ -87,7 +88,7 @@ export function md(src) {
       flush(); const row = (r) => r.trim().slice(1, -1).split("|").map((c) => inline(c.trim()));
       const head = row(l); i += 2; const rows = [];
       while (i < lines.length && /^\|.*\|\s*$/.test(lines[i])) rows.push(row(lines[i++]));
-      html += `<div class="table-wrap" tabindex="0"><table><thead><tr>${head.map((c) => `<th>${c}</th>`).join("")}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+      html += tableHTML(head, rows);
       continue;
     }
     if (!l.trim()) { flush(); i++; continue; }

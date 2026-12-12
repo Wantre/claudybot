@@ -32,40 +32,36 @@ import { ensurePc, switchPc } from "../pcroute.js";
 import { setupQuotes, splitQuotes, quoteCards, findQuoted } from "../quote.js";
 import { createSpeaker } from "../speech.js";
 import { sheet } from "../ui.js";
+import { smartImg, shotStrip } from "../shots.js";
+import { todoPanel, PLAN_TOOLS } from "../todo.js";
 
 // Médias cités dans un message ou un outil (captures, images lues/écrites, PDF…) : vignettes cliquables.
 // Le serveur refuse tout chemin hors des projets / racines autorisées : la vignette disparaît alors d'elle-même.
 const MEDIA_RE = /(?<![\w:/\\.])(?:[A-Za-z]:[\\/]|\/)(?:[^\s"'<>|*?`()\[\]]+[\\/])*[^\s"'<>|*?`()\[\]\\/]+\.(?:png|jpe?g|gif|webp|avif|bmp|svg|pdf|mp4|webm|mov|mp3|wav|ogg|m4a|zip|7z|docx?|xlsx?|pptx?|csv|apk|exe|msi|html?|txt|md|json)\b/gi;
 /** Pièces jointes d'un message (IA ou Monsieur) : une image = grand aperçu ; plusieurs = pile façon carrousel (« N images »,
  * visionneuse qui défile) ; autres fichiers = carte avec Ouvrir et Télécharger. */
-export function attachBlock(its) {
+export function attachBlock(its, { guess = false } = {}) {
   if (!its.length) return null;
   const imgs = its.filter((x) => x.kind === "image"), files = its.filter((x) => x.kind !== "image");
   const box = el(`<div class="att-block"></div>`);
-  if (imgs.length === 1) box.append(el(`<button type="button" class="att-one" data-i="0" aria-label="Voir ${esc(imgs[0].name)}"><img src="${esc(imgs[0].url)}" alt="${esc(imgs[0].name)}" loading="lazy" decoding="async"></button>`));
+  const view = (it) => { const live = imgs.filter((x) => !x.dead || x === it); openViewer(live, Math.max(0, live.indexOf(it))); };
+  const gone = () => { if (box.querySelector(".tpic, .att-file")) return; const p = box.parentElement; box.remove(); if (p?.classList.contains("shared") && !p.children.length) p.remove(); };   // plus aucun fichier derrière
+  if (imgs.length === 1) box.append(smartImg(imgs[0], { cls: "att-one", guess, onOpen: () => view(imgs[0]), onGone: gone }));
   else if (imgs.length > 1) {   // plusieurs images : rangée de vignettes, comme l'app Claude (6 au plus, puis « +N »)
     const g = el(`<div class="att-grid" role="list" aria-label="${imgs.length} images"></div>`);
-    imgs.slice(0, 6).forEach((x, k) => g.append(el(`<button type="button" class="att-th" role="listitem" data-i="${k}" aria-label="Voir l'image ${k + 1} sur ${imgs.length}"><img src="${esc(x.url)}" alt="" loading="lazy" decoding="async">${k === 5 && imgs.length > 6 ? `<span class="att-more">+${imgs.length - 6}</span>` : ""}</button>`)));
+    imgs.slice(0, 6).forEach((x, k) => {
+      const s = smartImg(x, { cls: "att-th", label: `Voir l'image ${k + 1} sur ${imgs.length}`, guess, onOpen: () => view(x), onGone: gone });
+      if (k === 5 && imgs.length > 6) $("button", s).append(el(`<span class="att-more">+${imgs.length - 6}</span>`));
+      g.append(s);
+    });
     box.append(g);
   }
   files.forEach((f, k) => box.append(el(`<div class="att-file"><span class="att-ic">${icon(f.kind === "pdf" ? "file" : f.kind === "video" ? "play" : f.kind === "audio" ? "mic" : "file")}</span>
       <span class="att-main"><b>${esc(f.name)}</b><small>${esc((f.name.split(".").pop() || "").toUpperCase())}${f.size ? " · " + esc(String(f.size)) : ""}</small></span>
       <button type="button" class="icon-btn" data-f="${k}" aria-label="Ouvrir ${esc(f.name)}">${icon("eye")}</button>
       <button type="button" class="icon-btn" data-dl="${k}" aria-label="Télécharger ${esc(f.name)}">${icon("download")}</button></div>`)));
-  box.querySelectorAll("[data-i]").forEach((b) => (b.onclick = () => { const live = imgs.filter((x) => !x.dead); openViewer(live, Math.max(0, live.indexOf(imgs[+b.dataset.i || 0]))); }));
   box.querySelectorAll("[data-f]").forEach((b) => (b.onclick = () => openViewer(files, +b.dataset.f)));
   box.querySelectorAll("[data-dl]").forEach((b) => (b.onclick = () => download(files[+b.dataset.dl])));
-  // Une image qui ne charge pas (fichier pas encore écrit, supprimé) : deux nouvelles tentatives, puis elle s'efface sans message.
-  box.querySelectorAll("img").forEach((img) => {
-    let tries = 0; const url = img.getAttribute("src") || "";
-    img.onerror = () => {
-      if (tries < 2 && /^https?:|^\//.test(url)) { tries++; setTimeout(() => { if (img.isConnected) img.src = url + (url.includes("?") ? "&" : "?") + "r=" + tries; }, tries === 1 ? 1200 : 3500); return; }
-      const c = img.closest(".att-card,.att-one,.att-th"); if (!c) return;
-      const k = c.dataset.i; if (k != null && imgs[+k]) imgs[+k].dead = true;
-      c.remove();
-      if (!box.querySelector("img, .att-file")) box.remove();
-    };
-  });
   return box;
 }
 let curSid = null;
@@ -96,7 +92,7 @@ const VIEWABLE = /\.(png|jpe?g|gif|webp|avif|bmp|svg|pdf|mp4|webm|mov|mp3|wav|og
 function mediaRow(text, extra = [], only = null) {
   const found = [...new Set([...(String(text || "").replace(/\\\\/g, "\\").match(MEDIA_RE) || []), ...extra])]
     .filter((p) => !/^\/\//.test(p) && !SECRET_RE.test(p) && (extra.includes(p) || (only ? only.test(p) : !/\.(exe|msi)$/i.test(p)))).slice(0, 24);
-  return found.length ? attachBlock(found.map((p) => item({ path: p, sid: curSid }))) : null;
+  return found.length ? attachBlock(found.map((p) => item({ path: p, sid: curSid })), { guess: true }) : null;
 }
 
 // ---------- affichage minimaliste (comme l'app Claude) : réflexion et outils regroupés sur une ligne repliable
@@ -134,6 +130,8 @@ function toolSummary(name, input) {
     case "mcp__cbremote__browser_look": case "mcp__cbremote__browser_scroll": case "mcp__cbremote__browser_back": case "mcp__cbremote__browser_close": return i.page || "";
     case "mcp__cbremote__pc_exec": return `${i.pc || "ce PC"} · ${i.cmd || ""}`;
     case "mcp__cbremote__pc_switch": return `${i.pc || ""} · ${(i.reason || "").slice(0, 70)}`;
+    case "mcp__cbremote__page_publish": case "mcp__cbremote__notes": return i.title || i.q || i.path || "";
+    case "mcp__cbremote__artifact_publish": return i.title || "";
     case "mcp__cbremote__agent_ask": return `${i.agent || ""} · ${(i.message || "").slice(0, 60)}`;
     default: return typeof input === "string" ? input.slice(0, 80) : "";
   }
@@ -145,13 +143,15 @@ const VERB = { Bash: "Commande", Read: "Lecture", Write: "Écriture", Edit: "Mod
   mcp__cbremote__pc_list: "PC reliés", mcp__cbremote__pc_exec: "Commande sur un PC", mcp__cbremote__pc_launch: "Ouvrir sur un PC", mcp__cbremote__pc_read: "Lecture sur un PC",
   mcp__cbremote__pc_write: "Écriture sur un PC", mcp__cbremote__pc_project: "Projet sur un PC", mcp__cbremote__pc_claude: "Claude sur un PC", mcp__cbremote__pc_switch: "Changement de PC",
   mcp__cbremote__browser_open: "Navigateur", mcp__cbremote__browser_look: "Regarde la page", mcp__cbremote__browser_click: "Clic dans le navigateur",
-  mcp__cbremote__browser_type: "Saisie dans le navigateur", mcp__cbremote__browser_scroll: "Défile la page", mcp__cbremote__browser_back: "Page précédente", mcp__cbremote__browser_close: "Ferme le navigateur" };
+  mcp__cbremote__browser_type: "Saisie dans le navigateur", mcp__cbremote__browser_scroll: "Défile la page", mcp__cbremote__browser_back: "Page précédente", mcp__cbremote__browser_close: "Ferme le navigateur",
+  mcp__cbremote__page_publish: "Page publique", mcp__cbremote__notes: "Notes", mcp__cbremote__artifact_publish: "Artefact", mcp__cbremote__web_page: "Lecture d'une page", mcp__cbremote__trajet: "Itinéraire",
+  mcp__cbremote__geo_search: "Recherche d'un lieu", mcp__cbremote__geo_route: "Itinéraire", mcp__cbremote__routine_suggest: "Propose une routine" };
 // Ce que Claude est en train de faire, au présent (barre de travail en direct)
 const DOING = { Bash: "Exécute une commande", Read: "Lit", Write: "Écrit", Edit: "Modifie", MultiEdit: "Modifie", Grep: "Cherche", Glob: "Parcourt les fichiers",
   WebFetch: "Lit une page web", WebSearch: "Cherche sur le web", Task: "Délègue à un sous-agent", Agent: "Délègue à un sous-agent", Workflow: "Orchestre un workflow",
   TodoWrite: "Planifie", NotebookEdit: "Modifie un notebook", ToolSearch: "Charge des outils", WaitForMcpServers: "Branche les connecteurs" };
 Object.assign(VERB, { ToolSearch: "Chargement d'outils", WaitForMcpServers: "Connecteurs" });
-const PLUMBING = new Set(["ToolSearch", "WaitForMcpServers"]);   // mécanique interne : pas montrée en mode minimaliste
+const PLUMBING = new Set(["ToolSearch", "WaitForMcpServers", ...PLAN_TOOLS]);   // mécanique interne : pas montrée en mode minimaliste
 const EDITS = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit"]);
 function toolBody(name, input) {
   const i = parse(input);
@@ -160,7 +160,8 @@ function toolBody(name, input) {
   if (name === "MultiEdit" && Array.isArray(i.edits)) return i.edits.map((e) => diffHTML(e.old_string, e.new_string, i.file_path)).join("");
   if (name === "Write" && i.content != null) return diffHTML("", i.content, i.file_path);
   if (name === "Bash") return `<pre class="tool-in term" tabindex="0"><code><span class="prompt" aria-hidden="true">$ </span>${highlight(i.command || "", "bash")}</code></pre>`;
-  if (name === "TodoWrite" && Array.isArray(i.todos)) return `<ul class="todo">${i.todos.map((t) => `<li class="${t.status}"><span class="task-box ${t.status === "completed" ? "on" : ""}" aria-hidden="true"></span>${esc(t.content)}</li>`).join("")}</ul>`;
+  if (name === "ExitPlanMode" && i.plan) return `<div class="md">${md(i.plan)}</div>`;   // le plan à approuver, lisible
+  if (name === "TodoWrite" && Array.isArray(i.todos)) return `<ul class="tool-todos">${i.todos.map((t) => `<li class="${t.status}"><span class="task-box ${t.status === "completed" ? "on" : ""}" aria-hidden="true"></span>${esc(t.content)}</li>`).join("")}</ul>`;
   return `<pre class="tool-in" tabindex="0"><code>${highlight(JSON.stringify(i, null, 2), "json")}</code></pre>`;
 }
 
@@ -289,6 +290,7 @@ export async function render(root, { params, query, setBar }) {
   const down = (force) => { if (force) follow(true); if (force || (stick && !touching)) { cs.scrollTop = cs.scrollHeight; lastTop = cs.scrollTop; } };
   jump.onclick = () => { follow(true); cs.scrollTo({ top: cs.scrollHeight, behavior: "smooth" }); };
 
+  let past = false;   // message relu dans l'historique (et non en direct)
   // ---------- rendu
   const userMsg = (text, ts, files = []) => {
     grp = null;
@@ -299,12 +301,15 @@ export async function render(root, { params, query, setBar }) {
     if (ts) m.dataset.ts = ts; else m.dataset.ts = new Date().toISOString();
     // pièces jointes à côté de la bulle (pas dedans) : leur nom reste lisible et rien ne déborde
     const own = files.length ? files.map((f) => (f.url ? { name: f.name, kind: f.kind === "image" ? "image" : kindOf(f.name), url: f.url, dl: f.url, up: f.id } : f.id ? item({ upload: f.id, name: f.name, size: f.size }) : { name: f.name, kind: kindOf(f.name), url: "", dl: "" })) : noteFiles(text);
+    for (const x of own) x.old = past;
     const ab = own.length ? attachBlock(own) : null; if (ab) m.insertBefore(ab, $(".bubble", m));
     const mr = mediaRow(shown(text), [], VIEWABLE); if (mr) m.insertBefore(mr, $("time", m));
     if ((mr || ab) && !said.rest.trim()) $(".bubble", m).hidden = true;
     $("time", m).textContent = ts ? when(ts) : "à l'instant"; thread.append(m);
     return m;
   };
+  // 2.33 : liste des tâches de Claude au-dessus du champ
+  const todo = todoPanel({ sid: () => sid, running: () => !!run, since: (ts) => { const t = Date.parse(ts || 0); return $$(".msg.user", thread).filter((m) => Date.parse(m.dataset.ts) > t + 1000).length; } });
   let grp = null;
   const G = () => {
     const host = T();   // avant de créer le groupe : T() peut ouvrir un nouveau tour (et remettre grp à zéro)
@@ -375,7 +380,7 @@ export async function render(root, { params, query, setBar }) {
   const addShared = (files, caption) => {
     endGrp(); const box = el(`<div class="shared"></div>`);
     if (caption) box.append(el(`<p class="shared-cap">${esc(caption)}</p>`));
-    const ab = attachBlock(files.map((p) => item({ path: p, sid: curSid }))); if (ab) box.append(ab);
+    const ab = attachBlock(files.map((p) => ({ ...item({ path: p, sid: curSid }), old: past }))); if (ab) box.append(ab);
     T().append(box);
   };
   // Images montrées dans le travail de Claude (2.29) : celles qu'il a analysées (image renvoyée par l'outil : lecture d'une image, capture d'écran),
@@ -386,10 +391,17 @@ export async function render(root, { params, query, setBar }) {
     const base = d._tool?.name === "Read" && i.file_path ? String(i.file_path).split(/[\\/]/).pop() : "";
     for (let k = 0; k < Math.min(n, 8); k++) {
       const ref = Array.isArray(meta.imgs) ? meta.imgs[k] : `tool:${meta.id}.${k}`;
-      its.push(item({ url: sessImgURL(curSid, ref), name: /\.(png|jpe?g|gif|webp)$/i.test(base) && n === 1 ? base : `image-${k + 1}.png` }));
+      its.push(item({ url: sessImgURL(curSid, ref), name: /\.(png|jpe?g|gif|webp)$/i.test(base) && n === 1 ? base : `image-${k + 1}.png`, dims: (meta.dims || [])[k] }));
     }
-    if (d._tool?.name === "Write" && i.file_path && !SECRET_RE.test(i.file_path)) its.push(item({ path: i.file_path, sid: curSid }));
-    return its.length ? attachBlock(its) : null;
+    if (d._tool?.name === "Write" && i.file_path && !SECRET_RE.test(i.file_path)) its.push({ ...item({ path: i.file_path, sid: curSid }), old: past });
+    const imgs = its.filter((x) => x.kind === "image"), files = its.filter((x) => x.kind !== "image");
+    if (files.length) d.after(attachBlock(files));
+    if (imgs.length) {   // 2.33 : sous le groupe replié (ou sous l'outil), jamais dedans : on suit le travail des yeux sans rien ouvrir
+      const at = d.closest(".grp") || d;
+      if (!at._shots || !at._shots.el.isConnected) { at._shots = shotStrip(); at.after(at._shots.el); }
+      at._shots.add(imgs);
+    }
+    return its.length > 0;
   };
   const toolResult = (text, meta = {}) => {
     if (meta.id && deck.has(meta.id) && deck.result(meta.id, text, meta)) return;
@@ -397,7 +409,7 @@ export async function render(root, { params, query, setBar }) {
     const out = $(".tool-out", d); out.hidden = false; $("code", out).textContent = text || (meta.imgs && (meta.imgs.length || meta.imgs > 0) ? "(image)" : "(vide)");
     const err = /^(Refusé|Error|Erreur|error:)/i.test(text || "");
     d.dataset.state = err ? "err" : "ok"; $(".tool-sr", d).textContent = err ? "échec" : "terminé";
-    if (!err && !d._media) { const mr = toolMedia(d, meta); if (mr) { d._media = true; d.after(mr); } }
+    if (!err && !d._media) d._media = toolMedia(d, meta);
     const g = d.closest(".grp"); if (g) grpPaint(g);
   };
   const permCard = (ev, decided) => {
@@ -483,7 +495,7 @@ export async function render(root, { params, query, setBar }) {
       $("span", b).textContent = path.split(/[\\/]/).slice(-2).join("/"); b.title = path;
       b.onclick = () => { d.open = true; d.scrollIntoView({ behavior: "smooth", block: "center" }); }; $(".fd-list", box).append(b); });
     t.append(box);
-    const made = xs.map(([path]) => path).filter((x) => new RegExp(MEDIA_RE.source, "i").test(x));
+    const made = xs.map(([path]) => path).filter((x) => new RegExp(MEDIA_RE.source, "i").test(x) && kindOf(x) !== "image");   // les images écrites sont déjà dans le fil
     const mr = made.length ? mediaRow("", made) : null; if (mr) t.append(mr);
     edited = new Map();
   };
@@ -502,7 +514,7 @@ export async function render(root, { params, query, setBar }) {
     }
     if (ev.t === "perm" || ev.t === "ask" || ev.t === "secret") setAvState("waiting");
     switch (ev.t) {
-      case "start": composer.setRunning(true); if (!typingEl) typingEl = typing(); wbStart = performance.now();
+      case "start": composer.setRunning(true); todo.refresh(); if (!typingEl) typingEl = typing(); wbStart = performance.now();
         if (ev.model) { foot.model = ev.model; setModel(ev.model); } if (ev.effort) foot.effort = ev.effort;
         if (ev.auto_note && !$(".cb-quota", T())) T().append(el(`<p class="turn-err soft cb-quota" role="status">${icon("gauge")}<span>Auto : ${esc(ev.auto_note)}.</span></p>`));
         break;
@@ -534,14 +546,16 @@ export async function render(root, { params, query, setBar }) {
         const ip = parse(ev.input) || {};
         if (EDITS.has(ev.name) && (ip.file_path || ip.notebook_path)) edited.set(ip.file_path || ip.notebook_path, d);
         const cxw = connectorTool(ev.name);
-        workBar(cxw ? `${cxw.label} · ${cxw.action}`.slice(0, 90) : `${DOING[ev.name] || VERB[ev.name] || ev.name.replace(/^mcp__\w+?__/, "")} ${toolSummary(ev.name, ev.input)}`.trim().slice(0, 90)); break;
+        workBar(PLAN_TOOLS.has(ev.name) ? "Met à jour la liste des tâches" : cxw ? `${cxw.label} · ${cxw.action}`.slice(0, 90) : `${DOING[ev.name] || VERB[ev.name] || ev.name.replace(/^mcp__\w+?__/, "")} ${toolSummary(ev.name, ev.input)}`.trim().slice(0, 90)); break;
       }
       case "injected": {   // 2.30 : message envoyé « maintenant » : Claude le reçoit sans s'arrêter, la suite se range sous lui
         if (rafMd) { cancelAnimationFrame(rafMd); rafMd = 0; }
         if (live) { live.classList.remove("live"); live.innerHTML = md(liveTxt); live = null; liveTxt = ""; }
         endGrp(); userMsg(ev.text || "", null, ev.files || []); turn = null; stick = true; haptic(8); down(true);
         if (!typingEl) typingEl = typing(); break; }
-      case "tool_result": toolResult(ev.text, { id: ev.id, imgs: ev.imgs }); if (wb) workBar("Réfléchit"); break;
+      case "tool_result": toolResult(ev.text, { id: ev.id, imgs: ev.imgs, dims: ev.dims }); if (wb) workBar("Réfléchit"); break;
+      case "plan": todo.set(ev.plan); break;   // 2.33 : liste des tâches
+      case "agent_img": deck.img(ev); break;
       case "agent_start": deck.start(ev); idleNow = false; break;
       case "agent_step": deck.step(ev); break;
       case "agent_progress": deck.progress(ev); break;
@@ -599,7 +613,7 @@ export async function render(root, { params, query, setBar }) {
         const mm = MODEL_META[foot.model] || { name: foot.model || "" };
         t.append(el(`<p class="turn-foot"><span class="mdot ${mm.cls || ""}" aria-hidden="true"></span>${esc(mm.name)}${foot.effort ? " · " + esc(effortName(foot.effort) || foot.effort) : ""} · ${secs} s${ev.cost != null ? " · " + money(ev.cost) : ""}</p>`));
         const doneRun = run; if (doneRun && cwd && !ev.cancelled) turnCard(t, doneRun);
-        composer.setRunning(false); run = null; closeStream = null; turn = null; haptic(8);
+        composer.setRunning(false); run = null; closeStream = null; turn = null; haptic(8); todo.refresh();
         for (const ms of [700, 2200, 5000]) setTimeout(refreshQueue, ms);   // la file avance (ou se met en pause) à la fin du tour
         ownTurn = true; setTimeout(() => syncNew({ paint: false }), 800);   // ce tour est déjà affiché : on avance seulement le compteur
         set({ runs: state.runs.filter((r) => r.session_id !== sid) });
@@ -773,6 +787,11 @@ export async function render(root, { params, query, setBar }) {
   const composer = createComposer({
     readOnly: false, needProject: isNew && !cwd && !query.get("group"), fixedAgent: agentQ, ephemeral: !!query.get("eph"), sessionId: () => sid,
     onPrefs: (p) => { prefsTouched = true; if (sid) rememberPrefs(sid, p); },
+    onIdeas: async (p) => {   // mes idées (2.33) : la carte vit au-dessus du champ ; « Lancer le travail » remplit le champ, ou ouvre le projet de la note
+      const { startIdeas } = await import("../idees.js"), { startWork, workText } = await import("../carnet.js"), here = p?.cwd || cwd || null;
+      startIdeas({ session: sid, cwd: here, projectName: (here || "").split(/[\\/]/).filter(Boolean).pop() || "", mount: (card) => composer.el.prepend(card),
+        onWork: (n) => { if (n.project?.cwd && here && n.project.cwd.toLowerCase() !== here.toLowerCase()) return startWork(n); composer.setText([composer.getText().trim(), workText(n)].filter(Boolean).join("\n\n")); composer.focus(); } });
+    },
     onSend: async (b) => {
       if (sid) rememberPrefs(sid, b);
       if (!b.waitFiles && (b.later || (run && idleNow) || ((run || sending) && !b.voice))) { await queueIt(b, b.later || { when: run && idleNow ? "now" : "turn" }); return; }
@@ -862,7 +881,8 @@ export async function render(root, { params, query, setBar }) {
   });
   await Promise.race([ensureConnectors(), new Promise((r) => setTimeout(r, 1200))]);   // icônes des applications dans le fil
   root.append(composer.el);
-  const msn = missionBar(() => sid);   // 2.32 : bandeau de la mission autonome de cette conversation
+  composer.el.prepend(todo.el);
+  const msn = missionBar(() => sid, { onChange: (m) => todo.setMission(m) });   // 2.32 : bandeau de la mission autonome de cette conversation
   composer.el.prepend(msn.el);
   if (!query.get("text")) composer.draft(draftId(sid));
   if (isNew && query.get("group")) {
@@ -889,10 +909,11 @@ export async function render(root, { params, query, setBar }) {
   // ---------- historique
   let seen = 0, syncing = false, sendGen = 0, sending = false, ownTurn = false; const shownRuns = new Set();
   let lastUser = null;
-  function paintItem(it) {
+  function paintItem(it) { past = true; try { paintPast(it); } finally { past = false; } }
+  function paintPast(it) {
     if (it.role === "user" && it.kind === "image") {   // image collée dans l'app Claude : vignette dans la bulle de Monsieur
       if (!lastUser || lastUser._ts !== it.ts) { lastUser = userMsg("", it.ts); lastUser._ts = it.ts; lastUser._imgs = []; lastUser._text = false; turn = null; }
-      lastUser._imgs.push(item({ url: sessImgURL(sid, it.ref), name: `image-${lastUser._imgs.length + 1}.png` }));
+      lastUser._imgs.push(item({ url: sessImgURL(sid, it.ref), name: `image-${lastUser._imgs.length + 1}.png`, dims: it.dims }));
       $(".att-block", lastUser)?.remove(); const ab = attachBlock(lastUser._imgs); if (ab) lastUser.insertBefore(ab, $(".bubble", lastUser));
       return;
     }
@@ -910,7 +931,7 @@ export async function render(root, { params, query, setBar }) {
     else if (it.kind === "text") { const d = addText(it.text); if (it.ts) d.dataset.ts = it.ts; }
     else if (it.kind === "agent_end") deck.end({ id: it.for, status: it.status, result: it.text, tools: it.tools, tokens: it.tokens, ms: it.ms });
     else if (it.kind === "tool") { addTool(it.tool, it.text, false, it.id, it.ts); if (it.files?.length) addShared(it.files, it.caption); }
-    else if (it.kind === "tool_result") toolResult(it.text, { id: it.for, imgs: it.imgs, agent: it.agent, tools: it.tools, tokens: it.tokens, ms: it.ms });
+    else if (it.kind === "tool_result") toolResult(it.text, { id: it.for, imgs: it.imgs, dims: it.dims, agent: it.agent, tools: it.tools, tokens: it.tokens, ms: it.ms });
     else if (it.kind === "agent_reply") addAgentReply(it);
   }
   // Rafraîchissement incrémental : la conversation continuée ailleurs (PC, autre appareil) arrive ici sans tout recharger.
@@ -929,6 +950,7 @@ export async function render(root, { params, query, setBar }) {
         down();
       }
       if (h.total != null) { seen = h.total; ownTurn = false; }
+      if (h.plan) todo.set(h.plan);
       extLive(!!h.active && !h.running);
       if (paint && h.running && !run && !shownRuns.has(h.running.id)) { userMsg(h.running.message, new Date(h.running.started * 1000).toISOString()); turn = null; newTurn(); attach(h.running.id, 0); }
     } catch { /* hors ligne : on réessaiera */ } finally { syncing = false; }
@@ -997,7 +1019,7 @@ export async function render(root, { params, query, setBar }) {
       }
       turn = null;
       for (const it of h.items) paintItem(it);
-      turn = null; seen = h.total ?? h.items.length;
+      turn = null; seen = h.total ?? h.items.length; todo.set(h.plan);
       if (h.running || !h.active) deck.settle();   // agents d'un tour terminé : plus personne derrière
       setModel(h.model);
       }

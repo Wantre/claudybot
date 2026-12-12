@@ -35,6 +35,9 @@ import * as Echanges from "./screens/echanges.js";
 import * as Sante from "./screens/sante.js";
 import * as Maj from "./screens/maj.js";
 import * as Missions from "./screens/missions.js";
+import * as Notes from "./screens/notes.js";
+import * as Reunions from "./screens/reunions.js";
+import * as Publiees from "./screens/publiees.js";
 import * as EntrePC from "./screens/entrepc.js";
 import "./artifacts.js";
 import { flush as flushOutbox, pending as outbox } from "./outbox.js";
@@ -56,13 +59,13 @@ matchMedia("(prefers-reduced-motion: reduce)").addEventListener("change", applyP
 
 const ROUTES = [
   [/^$/, Home, "home"], [/^tableau$/, Home, "home"], [/^agents$/, Agents, "agents"], [/^agent\/(.+)$/, Agent, "agents"], [/^projets$/, Projects, "projets"], [/^conversations$/, Convos, "conversations"],
-  [/^chat\/(.+)$/, Chat, "conversations"], [/^taches$/, Tasks, "taches"], [/^memoire$/, Memory, "memoire"],
+  [/^chat\/(.+)$/, Chat, "conversations"], [/^taches$/, Tasks, "taches"], [/^notes$/, Notes, "notes"], [/^reunions(?:\/(.+))?$/, Reunions, "reunions"], [/^memoire$/, Memory, "memoire"],
   [/^coffre$/, Coffre, "coffre"], [/^reglages$/, Settings, "reglages"], [/^notifications$/, Inbox, null], [/^appareils$/, Devices, "appareils"], [/^journaux$/, Logs, "journaux"], [/^limites$/, Limites, "limites"],
-  [/^comptes$/, Comptes, "comptes"], [/^stockage$/, Stockage, "stockage"], [/^skills$/, Skills, "reglages"], [/^extensions$/, Extensions, "reglages"], [/^absence$/, Absence, null], [/^voix$/, Voix, "reglages"], [/^missions$/, Missions, "taches"], [/^recherche$/, Recherche, null], [/^couts$/, Couts, "limites"], [/^(?:artefacts|pages)$/, Artefacts, "artefacts"], [/^cloud$/, Cloud, "cloud"], [/^duel$/, Duel, null], [/^echanges$/, Echanges, null], [/^sante$/, Sante, "appareils"], [/^maj$/, Maj, "reglages"], [/^entre-pc$/, EntrePC, "appareils"], [/^navigateur$/, Navigateur, null], [/^bureau$/, Bureau, "reglages"], [/^importer$/, Importer, "reglages"], [/^contexte$/, Contexte, "reglages"], [/^assistant$/, Assistant, null], [/^fichiers$/, Fichiers, "projets"], [/^code$/, Code, "projets"],
+  [/^comptes$/, Comptes, "comptes"], [/^stockage$/, Stockage, "stockage"], [/^skills$/, Skills, "reglages"], [/^extensions$/, Extensions, "reglages"], [/^absence$/, Absence, null], [/^voix$/, Voix, "reglages"], [/^missions$/, Missions, "taches"], [/^recherche$/, Recherche, null], [/^couts$/, Couts, "limites"], [/^(?:artefacts|pages)$/, Artefacts, "artefacts"], [/^publiees$/, Publiees, "publiees"], [/^cloud$/, Cloud, "cloud"], [/^duel$/, Duel, null], [/^echanges$/, Echanges, null], [/^sante$/, Sante, "appareils"], [/^maj$/, Maj, "reglages"], [/^entre-pc$/, EntrePC, "appareils"], [/^navigateur$/, Navigateur, null], [/^bureau$/, Bureau, "reglages"], [/^importer$/, Importer, "reglages"], [/^contexte$/, Contexte, "reglages"], [/^assistant$/, Assistant, null], [/^fichiers$/, Fichiers, "projets"], [/^code$/, Code, "projets"],
 ];
-// 2.13 : le Tableau ouvre l'app (aucun écran intermédiaire) ; sur téléphone, les 5 premiers onglets forment la barre flottante.
+// 2.13 : le Tableau ouvre l'app (aucun écran intermédiaire) ; sur téléphone, les 5 premiers onglets ouvrent la barre flottante, les autres viennent en la faisant glisser (2.33).
 const TABS = [["home", "#/", "home", "Tableau"], ["agents", "#/agents", "agent", "Agents"], ["conversations", "#/conversations", "chat", "Conversations"],
-  ["projets", "#/projets", "folder", "Projets"], ["taches", "#/taches", "tasks", "Tâches"], ["artefacts", "#/artefacts", "layers", "Artefacts", "desk"], ["cloud", "#/cloud", "globe", "Cloud", "desk"], ["memoire", "#/memoire", "brain", "Mémoire", "desk"],
+  ["projets", "#/projets", "folder", "Projets"], ["taches", "#/taches", "tasks", "Tâches"], ["notes", "#/notes", "bulb", "Notes", "desk"], ["reunions", "#/reunions", "group", "Réunions", "desk"], ["artefacts", "#/artefacts", "layers", "Artefacts", "desk"], ["publiees", "#/publiees", "link", "Publiées", "desk"], ["cloud", "#/cloud", "globe", "Cloud", "desk"], ["memoire", "#/memoire", "brain", "Mémoire", "desk"],
   ["limites", "#/limites", "gauge", "Limites", "desk"], ["comptes", "#/comptes", "key", "Comptes", "desk"], ["stockage", "#/stockage", "archive", "Stockage", "desk"], ["coffre", "#/coffre", "lock", "Coffre", "desk"], ["appareils", "#/appareils", "route", "Appareils", "desk"], ["journaux", "#/journaux", "terminal", "Journaux", "desk"], ["reglages", "#/reglages", "gear", "Réglages", "desk"]];
 
 const app = $("#app"), view = $("#view");
@@ -72,9 +75,10 @@ function shell() {
   applyProfile();
   // barre latérale (PC) : marque en tête ; barre flottante (téléphone) : icônes, libellé de l'onglet actif
   $("#tabbar").innerHTML = `<a class="side-brand" href="#/" aria-label="ClaudyBot, Tableau">${markSVG({ size: 30, cls: "idle" })}<span>ClaudyBot</span></a>` +
-    tabOrder(TABS).map(([id, href, ic, label, extra = ""]) =>   // 2.15 : l'espace du profil en 2e position (centre de la barre du téléphone)
-      `<a href="${href}" class="tab ${extra}" data-tab="${id}" aria-label="${label}"><span class="tab-ic">${extra === "prof" ? `<span class="tab-shape">${shapeSVG(profile().id, 9)}</span>` : ""}${icon(ic)}</span><span class="tab-lb">${label}</span></a>`).join("") +
+    `<div class="tabs">` + tabOrder(TABS).map(([id, href, ic, label, extra = ""]) =>   // 2.15 : l'espace du profil en 2e position (centre de la barre du téléphone)
+      `<a href="${href}" class="tab ${extra}" data-tab="${id}" aria-label="${label}"><span class="tab-ic">${extra === "prof" ? `<span class="tab-shape">${shapeSVG(profile().id, 9)}</span>` : ""}${icon(ic)}</span><span class="tab-lb">${label}</span></a>`).join("") + `</div>` +
     `<p class="side-foot"><span class="conn-dot" aria-hidden="true"></span><span id="side-pc"></span></p>`;
+  const tabs = $(".tabs"); tabs.addEventListener("scroll", tabEdges, { passive: true }); new ResizeObserver(() => { tabEdges(); tabShow(true); }).observe(tabs);
   $("#bell").innerHTML = icon("bell") + `<span class="badge" hidden></span>`;
   $("#me-btn").innerHTML = icon("gear");
   $("#back").innerHTML = icon("back");
@@ -83,6 +87,25 @@ function shell() {
   $("#me-btn").onclick = () => { location.hash = "#/reglages"; };
   $("#find").innerHTML = icon("search"); $("#find").onclick = () => openPalette();
   setFab();
+}
+// Barre du téléphone (2.33) : toutes les sections, en la faisant glisser. Les bords s'estompent là où il en reste ; la section ouverte reste visible.
+function tabEdges() { const b = $(".tabs"); b.classList.toggle("more-l", b.scrollLeft > 6); b.classList.toggle("more-r", b.scrollLeft < b.scrollWidth - b.clientWidth - 6); }
+/** Largeur d'un onglet fermé, choisie pour qu'il en reste toujours un coupé en deux au bord : on voit qu'il y a une suite. */
+function tabWidth(b, a) {
+  const rest = b.clientWidth - (a ? 57 + Math.min(120, $(".tab-lb", a).scrollWidth) + 2 : 0), n = Math.max(1, Math.floor(rest / 52 - .5));
+  b.style.setProperty("--tw", Math.floor(rest / (n + .5) - 2) + "px");
+}
+function tabShow(now) {
+  const b = $(".tabs"), a = $(".tab.on", b); if (!b.clientWidth) return;
+  tabWidth(b, a); if (!a || b.scrollWidth <= b.clientWidth) return;
+  const go = (how) => b.scrollTo({ left: a.offsetLeft - (b.clientWidth - a.offsetWidth) / 2, behavior: how });
+  go(now ? "instant" : "smooth"); if (!now) setTimeout(() => a.isConnected && go("smooth"), 480);   // le libellé de l'onglet vient de se déplier
+}
+/** Une seule fois : la barre glisse un peu et revient, pour montrer qu'elle défile. */
+function tabHint() {
+  const b = $(".tabs"); if (localStorage.getItem("cbr.tabs.vu") || b.scrollWidth <= b.clientWidth || app.classList.contains("no-tabs") || document.documentElement.dataset.motion === "reduce") return;
+  localStorage.setItem("cbr.tabs.vu", "1"); const at = b.scrollLeft; let touched = false; b.addEventListener("pointerdown", () => { touched = true; }, { once: true });   // le doigt a toujours raison
+  setTimeout(() => { if (touched || Math.abs(b.scrollLeft - at) > 4) return; b.scrollTo({ left: at + 130, behavior: "smooth" }); setTimeout(() => touched || b.scrollTo({ left: at, behavior: "smooth" }), 900); }, 1600);
 }
 // Bouton flottant : « Nouveau » (conversation) par défaut ; un écran peut passer {label, onClick} (2.14 : « Nouvelle tâche »…).
 export function setFab(o = null) {
@@ -106,8 +129,8 @@ addEventListener("cb:fresh", () => {
   clearTimeout(freshT);
   freshT = setTimeout(async () => {
     const a = document.activeElement;
-    if (location.hash.startsWith("#/chat/") || location.hash.startsWith("#/assistant") || document.querySelector(".sheet-wrap, dialog[open], .cb-viewer") ||
-        (a && /INPUT|TEXTAREA|SELECT/.test(a.tagName))) return;
+    if (location.hash.startsWith("#/chat/") || location.hash.startsWith("#/assistant") || document.querySelector(".sheet-wrap, dialog[open], .cb-viewer, .idea, .mt-live, .mt-doc") ||
+        (a && (/INPUT|TEXTAREA|SELECT/.test(a.tagName) || a.isContentEditable))) return;
     const sc = view.querySelector(".scroll"); const y = sc ? sc.scrollTop : 0;
     softRendering = true; try { await route(); } finally { softRendering = false; }
     const sc2 = view.querySelector(".scroll"); if (sc2) sc2.scrollTop = y;
@@ -126,7 +149,8 @@ async function route() {
   closeAllSheets();
   if (current && current.leave) try { current.leave(); } catch { /* ignore */ }
   $$(".tab").forEach((t) => { const on = t.dataset.tab === match.tab; t.classList.toggle("on", on); on ? t.setAttribute("aria-current", "page") : t.removeAttribute("aria-current"); });
-  const depth = match.mod === Chat || match.mod === Settings || match.mod === Inbox || match.mod === Devices || match.mod === Logs || match.mod === Limites || match.mod === Coffre || [Comptes, Stockage, Importer, Contexte, Assistant, Fichiers, Code, Agent].includes(match.mod) ? 1 : 0;
+  if (!softRendering) { tabShow(); tabHint(); }
+  const depth = match.mod === Chat || match.mod === Settings || match.mod === Inbox || match.mod === Devices || match.mod === Logs || match.mod === Limites || match.mod === Coffre || [Comptes, Stockage, Importer, Contexte, Assistant, Fichiers, Code, Agent].includes(match.mod) || (match.mod === Reunions && match.params[0]) ? 1 : 0;
   const screen = el(`<div class="screen${softRendering ? " soft" : ""}" data-dir="${softRendering ? "none" : depth > lastDepth ? "fwd" : depth < lastDepth ? "back" : "fade"}"></div>`);
   lastDepth = depth;
   view.replaceChildren(screen);

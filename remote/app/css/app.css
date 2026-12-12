@@ -9,6 +9,7 @@ body::before { content: ""; position: fixed; inset: 0; pointer-events: none; z-i
 button, input, textarea, select { font: inherit; color: inherit; }
 button { cursor: pointer; background: none; border: 0; padding: 0; }
 button:disabled { cursor: default; }
+.btn:disabled { opacity: .45; }
 a { color: var(--terra-ink); text-decoration-thickness: 1px; text-underline-offset: 3px; }
 :focus-visible { outline: 2.5px solid var(--terra-ink); outline-offset: 2px; border-radius: 8px; }
 .sr-only { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
@@ -130,7 +131,7 @@ button.switch::after { content: ""; position: absolute; inset: -8px; }
 .lbl { display: block; font-weight: 600; font-size: var(--fs-sm); margin: 14px 0 6px; color: var(--ink-2); }
 .lbl-set { border: 0; padding: 0; margin: 0; }
 .page-head { padding: 10px 0 8px; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px 10px; }
-.page-head .lede { flex-basis: 100%; }
+.page-head .lede { flex: 0 0 100%; max-width: none; padding-right: max(0px, 100% - 64ch); }
 .sec { margin-top: 28px; }
 .sec-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; min-height: 30px; }
 .sec-title { font: 600 var(--fs-xs)/1 var(--sans); letter-spacing: .14em; text-transform: uppercase; color: var(--ink-3); margin: 0; flex: 1; }

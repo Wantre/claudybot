@@ -22,11 +22,17 @@ def iso() -> str:
     return now().isoformat(timespec="seconds")
 
 def load_json(path, default=None):
-    try:
-        with open(path, encoding="utf-8-sig") as f:
-            return json.load(f)
-    except (FileNotFoundError, json.JSONDecodeError):
-        return default
+    import time as _t
+    for i in range(12):
+        try:
+            with open(path, encoding="utf-8-sig") as f:
+                return json.load(f)
+        except (FileNotFoundError, json.JSONDecodeError):
+            return default
+        except PermissionError:   # Windows : fichier en train d'être remplacé par save_json, lisible l'instant d'après
+            if i == 11 or os.path.isdir(path):
+                raise
+            _t.sleep(0.004 * (i + 1))
 
 def save_json(path, data):
     path = pathlib.Path(path)
@@ -35,7 +41,7 @@ def save_json(path, data):
     tmp = path.with_suffix(f"{path.suffix}.{os.getpid()}.{threading.get_ident()}.tmp")   # unique: concurrent writers never collide
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, indent=2)
-    for i in range(6):
+    for i in range(10):
         try:
             os.replace(tmp, path); return
         except PermissionError:   # Windows: target briefly open by a reader

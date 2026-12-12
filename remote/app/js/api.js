@@ -38,7 +38,7 @@ export class ApiError extends Error {
 // Routes qui ne sont jamais relayées vers un autre PC (?pc=)
 const LOCAL_ONLY = new Set(["/api/me", "/api/login", "/api/logout", "/api/pcs", "/api/devices", "/api/pin/setup", "/api/hello"]);
 
-function buildURL(path, q = {}, pc = cfg.pc) {
+export function buildURL(path, q = {}, pc = cfg.pc) {
   const u = new URL((cfg.base || location.origin).replace(/\/$/, "") + path);
   for (const [k, v] of Object.entries(q)) if (v != null && v !== "") u.searchParams.set(k, v);
   if (pc && Live.me && pc !== Live.me.pc && !LOCAL_ONLY.has(path) && !path.startsWith("/api/push")) u.searchParams.set("pc", pc);

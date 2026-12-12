@@ -10,12 +10,12 @@ import { groupSheet, groupHref } from "./team.js";
 
 const norm = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 const SCREENS = [["Tableau", "#/", "home"], ["Conversations", "#/conversations", "chat"], ["Agents", "#/agents", "agent"], ["Projets", "#/projets", "folder"],
-  ["Espace Code", "#/code", "terminal"], ["Fichiers", "#/fichiers", "file"], ["Tâches", "#/taches", "tasks"], ["Routines", "#/taches?routines", "clock"],
+  ["Espace Code", "#/code", "terminal"], ["Fichiers", "#/fichiers", "file"], ["Tâches", "#/taches", "tasks"], ["Notes", "#/notes", "bulb"], ["Réunions", "#/reunions", "group"], ["Pages publiées", "#/publiees", "link"], ["Routines", "#/taches?routines", "clock"],
   ["Mémoire", "#/memoire", "brain"], ["Limites", "#/limites", "gauge"], ["Comptes", "#/comptes", "key"], ["Stockage", "#/stockage", "archive"], ["Coffre", "#/coffre", "lock"],
   ["Appareils", "#/appareils", "route"], ["Journaux", "#/journaux", "terminal"], ["Notifications", "#/notifications", "bell"], ["Réglages", "#/reglages", "gear"],
   ["Skills", "#/skills", "puzzle"], ["Pendant ton absence", "#/absence", "clock"], ["Navigateur des agents", "#/navigateur", "globe"], ["Connecteurs", "#/extensions?tab=mcp", "plug"], ["Extensions et plugins", "#/extensions?tab=plugins", "puzzle"], ["Contexte", "#/contexte", "layers"], ["Voix", "#/voix", "mic"], ["Dépenses et derniers tours", "#/couts", "gauge"], ["Artefacts", "#/artefacts", "layers"], ["Cloud Claude", "#/cloud", "globe"], ["Duel de modèles", "#/duel", "layers"], ["Échanges entre agents", "#/echanges", "route"], ["Santé des PC", "#/sante", "pc"], ["Mises à jour", "#/maj", "download"], ["Entre vos PC : synchro et sauvegardes", "#/entre-pc", "refresh"]];
 const ACTIONS = [["Nouvelle conversation", "#/chat/new", "plus", "nouveau chat message"], ["Nouvelle tâche", "#/taches?new", "tasks", "ajouter todo"],
-  ["Nouvelle routine", "#/taches?routines&new", "clock", "planifier cron"], ["Dicter un message", "#/chat/new?dictee=1", "mic", "voix parler"]];
+  ["Nouvelle routine", "#/taches?routines&new", "clock", "planifier cron"], ["Dicter un message", "#/chat/new?dictee=1", "mic", "voix parler"], ["Dicter mes idées", "#/notes?dicter=1", "bulb", "note idee voix"], ["Écouter une réunion", "#/reunions", "group", "enregistrer compte rendu"]];
 
 let open = null, recent = null, recentAt = 0, groups = [];
 async function loadRecent() {

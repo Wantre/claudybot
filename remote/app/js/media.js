@@ -19,8 +19,8 @@ const TYPE_LABEL = { zip: "Archive ZIP", "7z": "Archive 7-Zip", rar: "Archive RA
   bin: "Fichier binaire", db: "Base de données", sqlite: "Base de données", docx: "Document Word", xlsx: "Classeur Excel", pptx: "Présentation PowerPoint", pdf: "Document PDF" };
 export const typeLabel = (name) => TYPE_LABEL[extOf(name)] || (extOf(name) ? extOf(name).toUpperCase() : "Fichier");
 /** Élément de visionneuse depuis un fichier de projet, un chemin absolu ou une pièce jointe. */
-export function item({ name, project, cwd, file, path, upload, size, sid, url }) {
-  if (url) { const n0 = name || "image"; return { name: n0, kind: "image", size, q: null, url, dl: url, text: null }; }
+export function item({ name, project, cwd, file, path, upload, size, sid, url, dims }) {
+  if (url) { const n0 = name || "image"; return { name: n0, kind: "image", size, q: null, url, dl: url, text: null, dims }; }
   const q = upload ? { upload } : path ? (sid ? { path, sid } : { path }) : { project, cwd, file };
   const n = name || String(file || path || "fichier").split(/[\\/]/).pop();
   return { name: n, kind: kindOf(n), size, q, url: rawURL(q), dl: rawURL({ ...q, dl: 1 }), text: project || cwd ? { project, cwd, file } : null };

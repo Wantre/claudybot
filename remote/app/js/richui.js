@@ -4,6 +4,7 @@
 import { locale } from "./i18n.js";
 import { esc, haptic } from "./ui.js";
 import { icon } from "./icons.js";
+import { tableHTML } from "./tables.js";
 
 const okUrl = (u) => (typeof u === "string" && /^https?:\/\/[^\s"'<>]+$/i.test(u) ? u : null);
 const img = (u, cls = "", alt = "") => (okUrl(u) ? `<img class="${cls}" src="/api/img?u=${encodeURIComponent(u)}" alt="${esc(alt)}" loading="lazy" decoding="async">` : "");
@@ -283,8 +284,7 @@ function rLinks(box, s) {
 
 function rTable(box, s) {
   const cols = Array.isArray(s.columns) ? s.columns.slice(0, 12) : [], rows = Array.isArray(s.rows) ? s.rows.slice(0, 200) : [];
-  box.innerHTML = `${head(s)}<div class="cbx-tablewrap" tabindex="0"><table class="cbx-table"><thead><tr>${cols.map((c) => `<th>${esc(c)}</th>`).join("")}</tr></thead>
-    <tbody>${rows.map((r) => `<tr>${(Array.isArray(r) ? r : [r]).slice(0, 12).map((c) => `<td>${okUrl(c) ? ext(c, esc(new URL(c).hostname), "") : esc(c ?? "")}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+  box.innerHTML = `${head(s)}${tableHTML(cols.map((c) => esc(c)), rows.map((r) => (Array.isArray(r) ? r : [r]).slice(0, 12).map((c) => (okUrl(c) ? ext(c, esc(new URL(c).hostname), "") : esc(c ?? "")))), "cbx-table")}`;
 }
 
 function rActions(box, s) {

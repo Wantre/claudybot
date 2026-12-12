@@ -1,5 +1,5 @@
 // ClaudyBot : accès aux routes comptes / contexte / stockage / import / assistant (+ données de démo hors ligne).
-import { api, cfg, Live } from "../api.js";
+import { api, cfg, Live, buildURL } from "../api.js";
 import * as Cache from "../cache.js";
 
 const LOCAL_ONLY = new Set(["/api/setup"]);
@@ -127,6 +127,21 @@ export const cb = {
   studioTry: (slug, prompt) => P(`/api/studio/agent/${encodeURIComponent(slug)}/try`, { prompt }, { timeout: 200000 }),
   // ---- Espace Code (git, diff, worktrees, terminal, PR) : cwd = dossier du projet
   // ---- Mode autonome (2.32)
+  planPage: (session, lang) => P("/api/plan/artifact", { session, lang }),
+  carnet: (q) => G("/api/carnet", { all: 1, q }, { pc: null }),
+  carnetGet: (id, pc) => G(`/api/carnet/${id}`, undefined, { pc }),
+  carnetSegs: (id, b, pc) => P(`/api/carnet/${id}/segs`, b, { pc }),
+  carnetFinish: (id, pc) => P(`/api/carnet/${id}/finish`, {}, { pc }),
+  carnetAct: (id, act, b, pc) => P(`/api/carnet/${id}/${act}`, b, { pc, timeout: act === "ask" ? 200000 : 30000 }),
+  carnetAdd: (b) => P("/api/carnet/note", b),
+  carnetSuggest: (b) => P("/api/carnet/suggest", b, { timeout: 70000 }),
+  carnetExport: (id, lang, pc, transcript) => G(`/api/carnet/${id}/export`, { lang, transcript }, { pc }),
+  carnetURL: (id, lang, pc) => buildURL(`/api/carnet/${id}/export`, { lang, dl: 1 }, pc),
+  publicList: () => G("/api/public", { all: 1 }, { pc: null }),
+  publicCheck: (b, pc) => P("/api/public/check", b, { pc, timeout: 60000 }),
+  publicPublish: (b, pc) => P("/api/public/publish", b, { pc, timeout: 200000 }),
+  publicAct: (id, act, b, pc) => P(`/api/public/${id}/${act}`, b, { pc, timeout: 200000 }),
+  publicSettings: (b, pc) => P("/api/public/settings", b, { pc }),
   missions: (session) => G("/api/missions", session ? { session } : undefined),
   mission: (id) => G(`/api/missions/${encodeURIComponent(id)}`),
   missionStart: (b) => P("/api/missions", b, { timeout: 45000 }),
@@ -212,11 +227,27 @@ const DEMO_HOME = { hero: dag("majordome", "Majordome", "cloud", "#D97757", "Age
       dag("relecteur", "Relecteur", "star", "#1FA58C", "Web", "Message envoyé au Majordome.", 26, "user")] },
     { name: "Réseaux", agents: [dag("veilleur", "Veilleur", "drop", "#3B82F6", "Réseaux", "Monsieur, la veille du matin est faite.", 3),
       dag("redacteur", "Rédacteur", "blob", "#8B5CF6", "Réseaux", "Voici trois idées de légendes.", 1200, "user")] }] };
+/** Notes et réunion d'exemple de la démonstration. */
+const demoCarnet = () => {
+  const p = { name: "site", cwd: "C:\\Projets\\site" }, n = (id, title, text, added, h, project = p) => ({ id, kind: "note", title, text, added, project, created: DAGO(h), updated: DAGO(h), state: "done", pc: "MonPC", said: text });
+  return [n("n0000000000000001", "Page d'accueil plus courte", "Garder trois blocs seulement :\n\n- le titre et un bouton\n- les dernières nouveautés\n- le contact", ["Décider ce que devient le bloc « Avis » retiré.", "Vérifier la page sur un petit téléphone avant de publier."], 2),
+    n("n0000000000000002", "Rappel des rendez-vous", "Envoyer un rappel la veille, à 18 h, avec l'adresse.", ["Prévoir un lien pour annuler."], 5),
+    n("n0000000000000003", "Idée de cadeau", "Un carnet en cuir pour l'anniversaire de Léa.", [], 30, null),
+    { id: "r0000000000000001", kind: "reunion", title: "Point sur le nouveau site", created: DAGO(26), updated: DAGO(25), state: "done", pc: "MonPC", dur: 1860000, summary: "Le nouveau site sort **le 15**. La page d'accueil est validée, il reste les photos et le formulaire de contact.",
+      segs: [{ t: 4000, text: "On commence par la date : on sort le quinze." }, { t: 61000, text: "La page d'accueil est validée, il manque les photos." }, { t: 125000, text: "Je m'occupe du formulaire avant vendredi." }], marks: [{ t: 5000, text: "" }],
+      decisions: [{ text: "Sortie du site le 15.", seg: 0 }], actions: [{ text: "Finir le formulaire de contact", due: "vendredi", seg: 2 }, { text: "Choisir les photos", done: true, seg: 1 }], questions: [{ text: "Qui répond aux messages du formulaire ?" }],
+      topics: [{ title: "Date de sortie", points: ["Le 15, sans report."], seg: 0 }], sources: [] }];
+};
 const DEMO = {
   get(p) {
     if (p === "/api/home") return DEMO_HOME;
     if (p === "/api/agents/status") return { status: { "enqueteur": { state: "working", what: "Travaille" }, "web-designer": { state: "waiting", what: "Attend votre réponse" } } };
     if (p === "/api/groups") return { groups: [] };
+    if (p === "/api/public") return { mode: "ask", host: "", pc: "MonPC", pcs: ["MonPC"], hosts: [{ id: "github", name: "GitHub Pages", account: "camille", why: null }, { id: "brewpage", name: "BrewPage", why: null, days: 30 }],
+      pages: [{ id: "p00000000001", title: "Invitation à la fête de quartier", host: "github", hostName: "GitHub Pages", url: "https://camille.github.io/claudybot-pages/invitation-a1b2c3/", updated: DAGO(5), created: DAGO(5), versions: 1, bytes: 48200, files: 3, state: "on", online: true, pc: "MonPC" }] };
+    if (p === "/api/carnet") return { pc: "MonPC", pcs: ["MonPC"], entries: demoCarnet().map(({ segs, marks, decisions, questions, topics, sources, ...e }) => (e.kind === "reunion" ? { ...e, actions: 2, open: 1, words: 1480 } : e)) };
+    if (/^\/api\/carnet\/d\w+$/.test(p)) return { id: p.slice(12), kind: "dictee", state: "done", notes: demoCarnet().slice(0, 2) };
+    if (p.startsWith("/api/carnet/")) return demoCarnet().find((e) => p.includes(e.id)) || demoCarnet()[0];
     if (p === "/api/browser") return { sessions: [], width: 1280, height: 800 };
     if (p === "/api/desktop") return demoDesk;
     if (p === "/api/desktop/windows") return { windows: [{ id: 1, app: "notepad", title: "Liste de courses.txt - Bloc-notes", allowed: true, why: "" },
@@ -249,6 +280,8 @@ const DEMO = {
     return {};
   },
   post(p, b) {
+    if (p === "/api/carnet/suggest") return { ideas: b.before?.length ? [] : [{ type: "manque", text: "Prévoir le cas où la personne annule : un lien dans le rappel libère le créneau." }, { type: "question", text: "Le rappel part aussi pour un rendez-vous pris le jour même ?" }] };
+    if (/^\/api\/carnet\/\w+\/(segs|finish)$/.test(p)) return { ok: true, n: b.from + (b.segs || []).length || 0, state: p.endsWith("finish") ? "work" : "rec" };
     if (p === "/api/desktop/start") return (demoDesk = { supported: true, active: true, hotkey: "Ctrl+Alt+F12", id: "demo", mode: b.mode, left: b.minutes * 60, paused: null, log: [], windows: [{ id: 1, app: "notepad", title: "Liste de courses.txt - Bloc-notes" }] });
     if (p === "/api/phone/start") return (demoPhone = { active: true, token: "demo", queue: [{ id: "g1", do: "look" }, { id: "g2", do: "tap", x: 10, y: 20 }] });
     if (p === "/api/phone/next") return demoPhone?.queue.length ? { cmd: demoPhone.queue.shift() } : new Promise((ok) => setTimeout(() => ok(demoPhone ? {} : { over: true }), 1000));

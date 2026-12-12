@@ -4,6 +4,9 @@ import { api } from "./api.js";
 import { $, el, esc, sheet, toast, haptic } from "./ui.js";
 import { icon } from "./icons.js";
 import { md } from "./md.js";
+import { item } from "./media.js";
+import { shotStrip } from "./shots.js";
+import { sessImgURL } from "./api.js";
 
 export const AGENT_TOOLS = new Set(["Agent", "Task"]);
 const STATE = { run: "Agent en cours", ok: "Agent exécuté", stop: "Agent arrêté", err: "Agent en échec", lost: "Agent interrompu" };
@@ -32,8 +35,9 @@ export function agentDeck({ host, endGrp, verb, run, sid }) {
     h.append(box); return box;
   }
   const line = (a) => {
+    const seen = a.imgs.length ? `${a.imgs.length} image${a.imgs.length > 1 ? "s" : ""}` : "";
     if (a.state === "run") return [STATE.run, a.last || typeName(a.name)].filter(Boolean).join(" · ");
-    return [STATE[a.state], a.ms ? duration(a.ms) : "", tools(a.tools)].filter(Boolean).join(" · ");
+    return [STATE[a.state], a.ms ? duration(a.ms) : "", tools(a.tools), seen].filter(Boolean).join(" · ");
   };
   function paint(a) {
     const c = a.card; c.dataset.state = a.state;
@@ -61,7 +65,7 @@ export function agentDeck({ host, endGrp, verb, run, sid }) {
     if (a && a.card.isConnected) return a;
     if (!make) return null;
     const card = el(`<button type="button" class="agc" data-state="run"><span class="agc-ic" aria-hidden="true"></span><span class="agc-txt"><b></b><small></small></span><span class="agc-t mono" aria-hidden="true"></span>${icon("chev")}</button>`);
-    a = { id, card, state: "run", desc: "", name: "", prompt: "", steps: [], result: "", tools: 0, tokens: 0, ms: 0, at: 0, task: null, live: false, ...(a ? { steps: a.steps } : {}) };
+    a = { id, card, state: "run", desc: "", name: "", prompt: "", steps: [], imgs: [], result: "", tools: 0, tokens: 0, ms: 0, at: 0, task: null, live: false, ...(a ? { steps: a.steps } : {}) };
     card.onclick = () => detail(a);
     all.set(id, a); $(".agx-list", boxFor()).append(card);
     return a;
@@ -80,6 +84,8 @@ export function agentDeck({ host, endGrp, verb, run, sid }) {
     if (ev.tool) a.last = `${verb(ev.tool)} ${ev.text || ""}`.trim().slice(0, 90);
     paint(a);
   };
+  /** Image que l'agent vient de regarder (2.33) : dans son détail, jamais mêlée au fil. */
+  const img = (ev) => { const a = get(ev.id, false); if (!a) return; a.imgs.push(...(ev.imgs || [])); if (a.imgs.length > 40) a.imgs.splice(0, a.imgs.length - 40); paint(a); };
   const progress = (ev) => { const a = get(ev.id, false); if (!a) return; a.tools = ev.tools ?? a.tools; a.tokens = ev.tokens ?? a.tokens; a.ms = ev.ms ?? a.ms; paint(a); };
   function end(ev) {
     const a = get(ev.id, false); if (!a) return;
@@ -99,10 +105,16 @@ export function agentDeck({ host, endGrp, verb, run, sid }) {
   function detail(a) {
     haptic(6);
     const b = el(`<div class="agd2"><p class="agd2-st"></p><div class="agd2-act"></div><div class="md agd2-res" hidden></div>
+      <section class="agd2-imgs" hidden><h3>Images regardées</h3></section>
       <section class="agd2-steps" hidden><h3>Étapes</h3><ol></ol></section>
       <details class="agd2-ask" hidden><summary>Consigne donnée par Claude</summary><p></p></details></div>`);
     const s = sheet({ title: a.desc || "Agent", sub: typeName(a.name), body: b, onClose: () => { open = null; } });
+    let strip = null, shown = 0;
     const paintSheet = () => {
+      if (a.imgs.length > shown) {
+        if (!strip) { strip = shotStrip(); $(".agd2-imgs", b).append(strip.el); $(".agd2-imgs", b).hidden = false; }
+        strip.add(a.imgs.slice(shown).map((x, k) => item({ url: sessImgURL(sid(), x.ref), name: `image-${shown + k + 1}.png`, dims: x.dims }))); shown = a.imgs.length;
+      }
       $(".agd2-st", b).textContent = [line(a), a.tokens ? `${Math.round(a.tokens / 100) / 10} k jetons` : ""].filter(Boolean).join(" · ");
       const act = $(".agd2-act", b), can = a.state === "run" && a.live && a.task && run();
       if (can && !act.firstChild) {
@@ -122,10 +134,10 @@ export function agentDeck({ host, endGrp, verb, run, sid }) {
     open = { a, paint: paintSheet, sheet: s }; paintSheet();
     if (sid() && a.state !== "run") api.agentDetail(sid(), a.id).then((d) => {   // étapes complètes, lues dans le journal de l'agent
       if (!open || open.a !== a) return;
-      if (d.steps?.length) a.steps = d.steps; if (d.prompt) a.prompt = d.prompt; if (!a.name && d.name) a.name = d.name; paintSheet();
+      if (d.steps?.length) a.steps = d.steps; if (d.imgs?.length > a.imgs.length) a.imgs = [...a.imgs, ...d.imgs.slice(a.imgs.length)]; if (d.prompt) a.prompt = d.prompt; if (!a.name && d.name) a.name = d.name; paintSheet();
     }).catch(() => {});
   }
-  return { add, start, step, progress, end, result, settle, has: (id) => all.has(id), running: () => [...all.values()].filter((x) => x.state === "run" && x.card.isConnected).length, stop: () => { clearInterval(timer); timer = 0; } };
+  return { add, start, step, img, progress, end, result, settle, has: (id) => all.has(id), running: () => [...all.values()].filter((x) => x.state === "run" && x.card.isConnected).length, stop: () => { clearInterval(timer); timer = 0; } };
 }
 
 /** Ce que dit la barre de travail quand Claude a répondu mais que le travail continue derrière. */

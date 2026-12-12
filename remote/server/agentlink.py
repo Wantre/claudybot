@@ -18,7 +18,8 @@ MAX_ASKS = 20   # comme Grok Bot : au plus 20 messages entre agents par tour, pu
 MAX_CREATE = 6
 ASK_TIMEOUT = 1500   # 25 min par tour d'agent appelé
 # lecture seule, ou outils qui posent eux-mêmes la question à Monsieur : pas de double demande sur le téléphone
-AUTO_ALLOW = {"mcp__cbremote__browser_look", "mcp__cbremote__browser_scroll", "mcp__cbremote__browser_back", "mcp__cbremote__browser_close",
+AUTO_ALLOW = {"mcp__cbremote__plan_update",   # la liste des tâches : de l'affichage, rien d'autre
+              "mcp__cbremote__browser_look", "mcp__cbremote__browser_scroll", "mcp__cbremote__browser_back", "mcp__cbremote__browser_close",
               "mcp__cbremote__agents_list", "mcp__cbremote__agent_history", "mcp__cbremote__routine_list",
               "mcp__cbremote__ask_user", "mcp__cbremote__secret_request",
               "mcp__cbremote__routine_suggest",   # une carte à valider : ne crée rien
@@ -31,6 +32,8 @@ AUTO_ALLOW = {"mcp__cbremote__browser_look", "mcp__cbremote__browser_scroll", "m
               # bureau : ces outils posent eux-mêmes la question (ou le prêt de Monsieur la couvre)
               *("mcp__cbremote__desktop_" + x for x in ("look", "click", "type", "key", "scroll")),
               *("mcp__cbremote__phone_" + x for x in ("look", "tap", "swipe", "type", "key")),
+              # notes et réunions de Monsieur (2.33) : lire, ajouter une note ; page publique : l'outil pose lui-même la question
+              "mcp__cbremote__notes", "mcp__cbremote__page_publish",
               # artefacts : une page gardée sur ce PC, visible par Monsieur seul — rien à approuver
               "mcp__cbremote__artifact_publish"}
 ASK_WAIT = 1800       # une question à Monsieur attend 30 min au plus
@@ -805,6 +808,19 @@ def handle(body, port):
         return desktop_op(body, parent)
     if act == "phone":
         return phone_op(body, parent)
+    if act == "plan":   # 2.33 : l'appel lui-même fait foi (il est dans la conversation, runs.py l'a déjà montré) ; ici, on répond l'état
+        from remote.server import plans
+        if not any(body.get(k) for k in ("items", "advance", "plan", "title")):
+            return {"error": "donne « items » (toutes les tâches), ou advance: true"}
+        for _ in range(20):   # l'événement et cet appel arrivent par deux chemins : on laisse le premier passer
+            if parent.meta.get("plan"):
+                break
+            time.sleep(0.05)
+        p = parent.meta.get("plan")
+        if not p:
+            return {"error": "aucune liste à faire avancer : donne d'abord « items »"}
+        cur = next((x["text"] for x in p["items"] if x["st"] == "doing"), None)
+        return {"ok": True, **plans.counts(p), **({"current": cur} if cur else {})}
     if act == "artifact":
         from remote.server import artifacts
         try:
@@ -814,6 +830,19 @@ def handle(body, port):
             return {"error": str(e)}
         runs.emit_up(parent, {"t": "artifact", "id": a["id"], "title": a["title"], "url": a["url"], "versions": a["versions"]})
         return {"ok": True, "id": a["id"], "url": a["url"], "note": "Monsieur le voit dans la conversation et dans l'écran Artefacts."}
+    if act == "notes":
+        from remote.server import carnet
+        if parent.meta.get("readonly") and body.get("op") == "add":
+            return {"error": "Cet agent est en lecture seule : il peut lire les notes, pas en ajouter."}
+        try:
+            return carnet.for_claude({**body, "session": parent.session_id})
+        except KeyError as e:
+            return {"error": str(e).strip("'\"")}
+        except ValueError as e:
+            return {"error": str(e)}
+    if act == "public":
+        from remote.server import publics
+        return publics.for_claude(body, parent, _wait_user)
     if act == "geo":
         from remote.server import richui
         try:

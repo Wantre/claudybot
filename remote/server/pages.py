@@ -169,6 +169,11 @@ def delete(pid, undo=False):
 # ------------------------------------------------------------------ affichage
 SHELL = ("<!doctype html><html lang=\"fr\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
          "<title>{title}</title><style>{css}</style></head><body>{body}</body></html>")
+# Tableaux : aucun mot coupé au milieu, défilement sur le côté et première colonne fixe sur un petit écran (2.33)
+TABLE = (".t{overflow-x:auto;-webkit-overflow-scrolling:touch;margin:0 0 1rem}.t table{border-collapse:collapse;overflow-wrap:break-word;word-break:normal}"
+         ".t td,.t th{vertical-align:top;text-align:left;min-width:5.5rem}"
+         "@media(max-width:700px){.t table{width:max-content;min-width:100%}.t td,.t th{max-width:15rem}"
+         ".t tr>:first-child:not(:last-child){position:sticky;left:0;max-width:9rem;background:Canvas;z-index:1}}")
 BASE = "html{color-scheme:light}body{margin:0;background:#fff;color:#1d1a17;font:16px/1.55 system-ui,sans-serif;overflow-wrap:anywhere}"
 
 
@@ -259,5 +264,5 @@ def render(pid, version=None):
         return SHELL.format(title=title, css=css, body=src).encode("utf-8")
     css = BASE + ("body{max-width:44rem;margin:0 auto;padding:1.25rem}h1,h2,h3{line-height:1.25}pre{background:#f4f1ec;padding:.8rem;border-radius:8px;overflow:auto}"
                   "code{font-family:ui-monospace,monospace;font-size:.9em}.t{overflow:auto}table{border-collapse:collapse}td,th{border:1px solid #ddd6cc;padding:.35rem .6rem;text-align:left}"
-                  "blockquote{margin:0;padding-left:1rem;border-left:3px solid #d8cfc2;color:#5b544c}")
+                  "blockquote{margin:0;padding-left:1rem;border-left:3px solid #d8cfc2;color:#5b544c}" + TABLE)
     return SHELL.format(title=title, css=css, body=markdown(src)).encode("utf-8")

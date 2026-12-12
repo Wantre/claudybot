@@ -264,6 +264,39 @@ def publish(title=None, content=None, path=None, kind=None, files=None, descript
     return public(a)
 
 
+def put(aid, title, content, session=None, cwd=None, revive=False):
+    """Page tenue à jour en place (liste des tâches, 2.33) : pas une version de plus à chaque étape. Rend son identifiant, ou None
+    si Monsieur l'a retirée (revive : il vient de la redemander)."""
+    if not isinstance(content, str) or not content.strip() or len(content) > MAX_TEXT:
+        raise ValueError("page vide ou trop grosse (16 Mo au plus)")
+    with _lock:
+        ix = _index()
+        a = ix["items"].get(aid) if aid else None
+        if a and a.get("deleted") and not revive:
+            return None
+        if not a:
+            aid = secrets.token_hex(12)
+            a = ix["items"][aid] = {"id": aid, "source": "claudybot", "created": common.iso(), "versions": 1}
+        a.update(updated=common.iso(), session=session, cwd=cwd or a.get("cwd"), deleted=False, title=" ".join(str(title or "").split())[:120] or a.get("title") or "Plan", live=True)
+        d = _dir(aid) / "files"
+        d.mkdir(parents=True, exist_ok=True)
+        tmp = d / "index.html.tmp"
+        tmp.write_text(content, encoding="utf-8")
+        tmp.replace(d / "index.html")
+        _snapshot(a, None, None, None, None)
+        if not a.get("entry"):
+            raise ValueError("la page n'a pas pu être copiée")
+        _save(ix)
+    return aid
+
+
+def one(aid):
+    a = _index()["items"].get(aid)
+    if not a or a.get("deleted"):
+        raise KeyError("artefact inconnu")
+    return public(a)
+
+
 def add(title, content, kind="html", url=None, description=None):
     """Un artefact ajouté à la main depuis l'application : fichier HTML, Markdown ou SVG téléchargé, et son lien claude.ai s'il en a un.
     Si le lien est déjà connu (publié depuis ce PC), la page fournie complète la copie qui manquait."""
@@ -387,7 +420,7 @@ def serve(aid, rel):
     if name == a["entry"]:
         title = html.escape(a.get("title") or "Artefact")
         if ext == ".md":
-            css = pages.BASE + "body{max-width:44rem;margin:0 auto;padding:1.25rem}pre{background:#f4f1ec;padding:.8rem;border-radius:8px;overflow:auto}table{border-collapse:collapse}td,th{border:1px solid #ddd6cc;padding:.35rem .6rem}img{max-width:100%}"
+            css = pages.BASE + "body{max-width:44rem;margin:0 auto;padding:1.25rem}pre{background:#f4f1ec;padding:.8rem;border-radius:8px;overflow:auto}table{border-collapse:collapse}td,th{border:1px solid #ddd6cc;padding:.35rem .6rem}img{max-width:100%}" + pages.TABLE
             data = pages.SHELL.format(title=title, css=css, body=pages.markdown(data.decode("utf-8", "replace"))).encode()
         elif ext == ".svg":
             data = pages.SHELL.format(title=title, css=pages.BASE + "body{display:grid;place-items:center;min-height:100vh}svg{max-width:100%;max-height:100vh;height:auto}",

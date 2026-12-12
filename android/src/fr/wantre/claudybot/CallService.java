@@ -19,6 +19,7 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.PowerManager;
 import android.os.SystemClock;
 import android.provider.Settings;
 import android.service.quicksettings.TileService;
@@ -38,6 +39,7 @@ import org.json.JSONObject;
  * L'appel hors de l'application : garde le micro et la page actifs, affiche la notification d'appel et, avec
  * l'autorisation « Afficher par-dessus les autres applications », une barre flottante qu'on peut déplacer. Elle montre
  * la réponse de Claude, le passage noté ou l'erreur, et se réduit en pastille pour les jeux (1.14.0).
+ * Une réunion ou une dictée (2.33) passe par le même service : la page donne ses mots et ses boutons dans « l ».
  */
 public class CallService extends Service {
     private static final String CHANNEL = "cb-call";
@@ -53,14 +55,16 @@ public class CallService extends Service {
     private TextView title, status, card, question;
     private Chronometer clock;
     private View dot;
-    private ImageView mute, notes, screen, bubble;
+    private ImageView mute, notes, shot, screen, done, bubble;
+    private PowerManager.WakeLock awake;
     private WindowManager.LayoutParams place;
     private boolean micType, cloaked, small, placedSmall;
     private long cardN = -1, cardUntil;
 
     static boolean active() { return inCall; }
 
-    /** L'état de l'appel envoyé par la page : {on, name, muted, notes, share, t0, state, text, ask, card:{n,k,t}}. */
+    /** L'état de l'appel envoyé par la page : {on, name, muted, notes, share, t0, state, text, ask, card:{n,k,t}}.
+     *  Réunion ou dictée : kind et l:{title, mute, mid, end} (mid absent : pas de bouton du milieu). */
     static void update(Context c, String json) {
         try {
             JSONObject o = new JSONObject(json);
@@ -77,7 +81,7 @@ public class CallService extends Service {
         state = null;
         Copilot.arm(false);
         CallService s = live;
-        if (s != null) { live = null; s.hide(); s.stopForeground(true); s.stopSelf(); tile(s); }
+        if (s != null) { live = null; s.rest(); s.hide(); s.stopForeground(true); s.stopSelf(); tile(s); }
     }
 
     /** La tuile des réglages rapides suit l'appel. */
@@ -104,10 +108,25 @@ public class CallService extends Service {
         if (action != null && action.startsWith("bar:") && state != null) { press(action.substring(4)); return START_NOT_STICKY; }
         channel();
         foreground();   // obligatoire avant tout arrêt
+        stayAwake();
         if (state == null) { stopForeground(true); stopSelf(); return START_NOT_STICKY; }
         paint();
         return START_NOT_STICKY;
     }
+
+    /** Écran éteint, le processeur reste éveillé tant qu'on écoute (4 h au plus). */
+    private void stayAwake() {
+        if (awake != null || state == null) return;
+        try {
+            awake = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "claudybot:ecoute");
+            awake.setReferenceCounted(false);
+            awake.acquire(4 * 3600 * 1000L);
+        } catch (Exception e) { awake = null; }
+    }
+    private void rest() { try { if (awake != null && awake.isHeld()) awake.release(); } catch (Exception e) { /* déjà rendu */ } awake = null; }
+
+    /** Les mots de la page (réunion, dictée) ; null pour un appel. */
+    private static JSONObject words() { JSONObject s = state; return s == null || s.optString("kind").isEmpty() ? null : s.optJSONObject("l"); }
 
     private void refresh() {
         ui.post(() -> {
@@ -131,12 +150,10 @@ public class CallService extends Service {
 
     private void channel() {
         NotificationManager nm = getSystemService(NotificationManager.class);
-        if (nm.getNotificationChannel(CHANNEL) == null) {
-            NotificationChannel c = new NotificationChannel(CHANNEL, "Appel en cours", NotificationManager.IMPORTANCE_LOW);
-            c.setDescription("Les commandes de l'appel quand vous quittez ClaudyBot");
-            c.setShowBadge(false);
-            nm.createNotificationChannel(c);
-        }
+        NotificationChannel c = new NotificationChannel(CHANNEL, "Appel, réunion, dictée", NotificationManager.IMPORTANCE_LOW);   // déjà créé : seul son nom change
+        c.setDescription("Les commandes de l'appel, de la réunion ou de la dictée quand vous quittez ClaudyBot");
+        c.setShowBadge(false);
+        nm.createNotificationChannel(c);
     }
 
     private PendingIntent intentFor(String a, int code) {
@@ -152,10 +169,18 @@ public class CallService extends Service {
     private Notification notification() {
         JSONObject s = state == null ? new JSONObject() : state;
         String ask = s.optString("ask");
+        JSONObject l = words();
         PendingIntent open = PendingIntent.getActivity(this, 20, openApp(), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         Notification.Builder b = new Notification.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_notif).setColor(0xFFC8552B)
-                .setContentTitle("Appel avec " + s.optString("name", "Claude")).setContentText(ask.isEmpty() ? said(s) : ask)
+                .setContentTitle(l != null ? l.optString("title") : "Appel avec " + s.optString("name", "Claude")).setContentText(ask.isEmpty() ? said(s) : ask)
                 .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true).setUsesChronometer(true).setWhen(s.optLong("t0", System.currentTimeMillis()));
+        if (l != null) {   // réunion, dictée : pause, repère, terminer ; en pause le compteur s'arrête
+            b.setStyle(new Notification.BigTextStyle().bigText(said(s))).setUsesChronometer(!s.optBoolean("muted")).setShowWhen(!s.optBoolean("muted"));
+            b.addAction(action(l.optString("mute"), "mute", 23, false));
+            if (l.has("mid")) b.addAction(action(l.optString("mid"), "mark", 26, false));
+            b.addAction(action(l.optString("end"), "end", 25, false));
+            return b.build();
+        }
         if (!ask.isEmpty()) {
             b.setStyle(new Notification.BigTextStyle().bigText(ask));
             b.addAction(action("Autoriser", "allow", 21, true)).addAction(action("Refuser", "deny", 22, false));
@@ -173,6 +198,7 @@ public class CallService extends Service {
         JSONObject c = s.optJSONObject("card");
         if (c == null || c.optString("t").isEmpty()) return s.optString("text");
         String k = c.optString("k");
+        if (!s.optString("kind").isEmpty()) return s.optBoolean("muted") ? s.optString("text") : c.optString("t");
         return (k.equals("note") ? "Noté : " : k.equals("me") ? "Vous : " : "") + c.optString("t");
     }
 
@@ -315,10 +341,11 @@ public class CallService extends Service {
         row = new LinearLayout(this);
         mute = button(row, R.drawable.ic_cb_mic, "Couper le micro", 0x00000000, "mute");
         notes = button(row, R.drawable.ic_cb_note, "Mode Notes", 0x00000000, "notes");
-        button(row, R.drawable.ic_cb_shot, "Capture d'écran", 0x00000000, "shot");
+        notes.setOnClickListener(x -> press(words() != null ? "mark" : "notes"));
+        shot = button(row, R.drawable.ic_cb_shot, "Capture d'écran", 0x00000000, "shot");
         screen = button(row, R.drawable.ic_cb_screen, "Partager l'écran", 0x00000000, "screen");
         button(row, R.drawable.ic_cb_app, "Ouvrir ClaudyBot", 0x00000000, "app");
-        button(row, R.drawable.ic_cb_end, "Raccrocher", 0xFFC8492F, "end");
+        done = button(row, R.drawable.ic_cb_end, "Raccrocher", 0xFFC8492F, "end");
         bar.addView(row);
 
         card = block(6);
@@ -380,14 +407,22 @@ public class CallService extends Service {
             bubble.setBackground(halo);
             bubble.setImageResource(muted ? R.drawable.ic_cb_mic_off : s.optBoolean("notes") ? R.drawable.ic_cb_note : R.drawable.ic_cb_mic);
 
-            title.setText(s.optBoolean("notes") ? "Notes" : s.optString("name", "Claude"));
+            JSONObject l = words();
+            notes.setImageResource(l != null ? R.drawable.ic_cb_mark : R.drawable.ic_cb_note);
+            notes.setContentDescription(l != null ? l.optString("mid") : "Mode Notes");
+            notes.setVisibility(l != null && !l.has("mid") ? View.GONE : View.VISIBLE);
+            done.setImageResource(l != null ? R.drawable.ic_cb_done : R.drawable.ic_cb_end);
+            done.setContentDescription(l != null ? l.optString("end") : "Raccrocher");
+            shot.setVisibility(l != null ? View.GONE : View.VISIBLE);
+            screen.setVisibility(l != null ? View.GONE : View.VISIBLE);
+            title.setText(l != null ? s.optString("name") : s.optBoolean("notes") ? "Notes" : s.optString("name", "Claude"));
             status.setText(s.optString("text"));
             clock.setBase(SystemClock.elapsedRealtime() - Math.max(0, System.currentTimeMillis() - s.optLong("t0", System.currentTimeMillis())));
             clock.start();
             mute.setImageResource(muted ? R.drawable.ic_cb_mic_off : R.drawable.ic_cb_mic);
-            mute.setContentDescription(muted ? "Rouvrir le micro" : "Couper le micro");
+            mute.setContentDescription(l != null ? l.optString("mute") : muted ? "Rouvrir le micro" : "Couper le micro");
             mute.setBackground(round(muted ? 0xFF5A2A20 : 0x00000000, dp(22)));
-            notes.setBackground(round(s.optBoolean("notes") ? 0xFF6B5347 : 0x00000000, dp(22)));
+            notes.setBackground(round(l == null && s.optBoolean("notes") ? 0xFF6B5347 : 0x00000000, dp(22)));
             screen.setBackground(round(s.optBoolean("share") ? 0xFF6B5347 : 0x00000000, dp(22)));
 
             JSONObject c = s.optJSONObject("card");
@@ -415,6 +450,6 @@ public class CallService extends Service {
     }
 
     @Override public void onTaskRemoved(Intent i) { end(); }
-    @Override public void onDestroy() { hide(); if (live == this) live = null; super.onDestroy(); }
+    @Override public void onDestroy() { rest(); hide(); if (live == this) live = null; super.onDestroy(); }
     @Override public IBinder onBind(Intent i) { return null; }
 }

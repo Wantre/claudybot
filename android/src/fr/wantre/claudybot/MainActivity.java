@@ -91,7 +91,7 @@ public class MainActivity extends Activity {
     ValueCallback<Uri[]> chooser; PermissionRequest pendingPerm; Uri cameraUri;
     static final int REQ_FILE = 11, REQ_MIC = 12, REQ_SPEECH = 13, REQ_NOTIF = 14, REQ_LOC = 15, REQ_REC = 16, REQ_ASK = 17;
     String pendingLoc;   // identifiant JS d'une position demandée pendant la question d'autorisation
-    SpeechRecognizer sr; boolean srWant = false; String srLang = "fr-FR"; String pendingOpen;
+    SpeechRecognizer sr; boolean srWant = false, srLong = false; int srFails = 0; String srLang = "fr-FR"; String pendingOpen;
     final List<String[]> attempts = new ArrayList<>();   // {adresse, résultat}
     final List<JSONObject> found = new ArrayList<>();    // serveurs ayant répondu : {url, pc, v}
 
@@ -262,6 +262,8 @@ public class MainActivity extends Activity {
         // ---- dictée native (le WebView Android n'a pas de reconnaissance vocale qui marche)
         @JavascriptInterface public boolean hasSpeech() { return SpeechRecognizer.isRecognitionAvailable(MainActivity.this); }
         @JavascriptInterface public void speechStart(String lang) { srLang = lang == null || lang.isEmpty() ? "fr-FR" : lang; ui.post(() -> speechBegin()); }
+        /** Réunion ou dictée (2.33) : écoute longue, sans le bip de chaque reprise, et qui se relance seule après un incident. */
+        @JavascriptInterface public void speechLong(String lang) { srLang = lang == null || lang.isEmpty() ? "fr-FR" : lang; ui.post(() -> { srLong = true; srFails = 0; hushBeep(true); speechBegin(); }); }
         @JavascriptInterface public void speechStop() { ui.post(() -> speechEnd(true)); }
         // Mode Appel : synthèse vocale native (voix du téléphone), événements dans window.__cbTTS
         @JavascriptInterface public boolean hasTTS() { return ttsReady; }
@@ -418,7 +420,7 @@ public class MainActivity extends Activity {
     /** Un bouton de la barre d'appel ou de sa notification. */
     static void barAction(String a) {
         MainActivity m = me;
-        if (m == null || !a.matches("mute|notes|shot|screen|end|allow|deny")) return;
+        if (m == null || !a.matches("mute|notes|shot|screen|end|allow|deny|mark")) return;
         m.ui.post(() -> { if (m.web != null) m.web.evaluateJavascript("window.__cbHost&&window.__cbHost({t:'bar',a:'" + a + "'})", null); });
     }
     /** Android 13 propose la tuile d'un geste ; avant, on explique. */
@@ -495,7 +497,7 @@ public class MainActivity extends Activity {
         if (sr == null) {
             sr = SpeechRecognizer.createSpeechRecognizer(this);
             sr.setRecognitionListener(new RecognitionListener() {
-                public void onReadyForSpeech(Bundle b) { speechEvent("start", null); }
+                public void onReadyForSpeech(Bundle b) { srFails = 0; speechEvent("start", null); }
                 public void onBeginningOfSpeech() {}
                 public void onRmsChanged(float v) {   // niveau du micro : l'écran d'appel le dessine (au plus 12 fois par seconde)
                     long now = android.os.SystemClock.uptimeMillis();
@@ -506,6 +508,12 @@ public class MainActivity extends Activity {
                 public void onError(int e) {
                     // silence ou rien compris : on relance tant que Monsieur n'a pas arrêté ; vraie erreur : on s'arrête proprement
                     if (srWant && (e == SpeechRecognizer.ERROR_NO_MATCH || e == SpeechRecognizer.ERROR_SPEECH_TIMEOUT)) { ui.postDelayed(() -> { if (srWant) listen(); }, 150); return; }
+                    // écoute longue : réseau coupé ou service occupé, on recrée l'écoute un peu plus tard au lieu de s'arrêter
+                    if (srWant && srLong && e != SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS && e < 10 && ++srFails <= 60) {
+                        if (sr != null) { try { sr.destroy(); } catch (Exception x) { /* déjà */ } sr = null; }
+                        ui.postDelayed(() -> { if (srWant && sr == null) speechBegin(); }, Math.min(5000, 400L * srFails));
+                        return;
+                    }
                     speechEvent("error", String.valueOf(e)); speechEnd(false);
                 }
                 public void onResults(Bundle b) {
@@ -528,8 +536,17 @@ public class MainActivity extends Activity {
                 .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2500L);
         try { sr.startListening(i); } catch (Exception e) { speechEvent("error", "start"); speechEnd(false); }
     }
+    /** Le bip du service vocal passe par le son des médias : coupé le temps d'une écoute longue, sauf si de la musique joue. Rendu à la fin, et au démarrage si l'application a été tuée. */
+    void hushBeep(boolean on) {
+        try {
+            AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+            boolean mine = sp.getBoolean("hushed", false);
+            if (on && !mine && !am.isMusicActive() && !am.isStreamMute(AudioManager.STREAM_MUSIC)) { sp.edit().putBoolean("hushed", true).commit(); am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_MUTE, 0); }
+            if (!on && mine) { am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, 0); sp.edit().putBoolean("hushed", false).apply(); }
+        } catch (Exception e) { /* son géré par le téléphone : on laisse */ }
+    }
     void speechEnd(boolean asked) {
-        srWant = false;
+        srWant = false; if (srLong) { srLong = false; hushBeep(false); }
         if (sr != null) { try { sr.cancel(); sr.destroy(); } catch (Exception e) { /* ignore */ } sr = null; }
         speechEvent("end", asked ? "stop" : null);
     }
@@ -581,7 +598,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b); ttsInit(); me = this;
-        sp = getSharedPreferences("cb", MODE_PRIVATE);
+        sp = getSharedPreferences("cb", MODE_PRIVATE); hushBeep(false);
         shell = new Shell(this);
         root = new FrameLayout(this); root.setBackgroundColor(c(R.color.bg)); setContentView(root);
         boolean night = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;

@@ -3,7 +3,7 @@ Permissions: claude is started with --permission-prompt-tool mcp__cbremote__appr
 request to this server (/internal/perm, localhost + per-run token) and blocks until the phone answers (or 10 min -> deny)."""
 import collections, json, os, re, secrets, subprocess, sys, threading, time, pathlib
 from core import common, router, runner as core_runner, redact
-from remote.server import late, logs, models, turncost
+from remote.server import late, liveimgs, logs, models, plans, turncost
 
 RUNS = {}
 PERMS = {}   # perm_id -> {run, tool, input, decision, event}
@@ -117,6 +117,10 @@ def _sub_events(run, d, parent):
             out.append({"t": "agent_step", "id": parent, "tool": b.get("name"), "text": _agent_input(b.get("name"), b.get("input"))})
         elif b.get("type") == "text" and d.get("type") == "assistant" and b.get("text", "").strip():
             out.append({"t": "agent_step", "id": parent, "tool": None, "text": redact.redact(b["text"].strip())[:1500]})
+        elif b.get("type") == "tool_result":   # 2.33 : image que l'agent vient de regarder
+            size = liveimgs.remember(b.get("tool_use_id"), b.get("content"))
+            if size:
+                out.append({"t": "agent_img", "id": parent, "imgs": [{"ref": f"tool:{b['tool_use_id']}.{k}", "dims": x} for k, x in enumerate(size)]})
     return out
 
 def _task_event(run, d):
@@ -208,6 +212,13 @@ def _norm(run, d):
                     out.append({"t": "thinking", "text": txt[:6000]})
             elif b.get("type") == "tool_use":
                 out.append({"t": "tool", "name": b.get("name"), "input": json.dumps(b.get("input"), ensure_ascii=False)[:1200], "id": b.get("id")})
+                if b.get("name") in plans.NAMES:   # 2.33 : liste des tâches (panneau « À faire »)
+                    try:
+                        ev = plans.live(run, b["name"], b.get("input"), b.get("id"))
+                        if ev:
+                            out.append(ev)
+                    except Exception as e:
+                        logs.exc("liste des tâches", e)
         return out
     if t == "user":
         out = []
@@ -216,9 +227,9 @@ def _norm(run, d):
                 c = b.get("content")
                 txt = c if isinstance(c, str) else " ".join(x.get("text", "") for x in (c or []) if isinstance(x, dict))
                 ev = {"t": "tool_result", "text": redact.redact(txt or "")[:1200], "id": b.get("tool_use_id")}
-                n = sum(1 for x in c if isinstance(x, dict) and x.get("type") == "image") if isinstance(c, list) else 0
-                if n:   # image renvoyée à Claude : l'app la demande à la conversation (sessions.image_bytes, « tool:<id>.<n> »)
-                    ev["imgs"] = min(n, 8)
+                size = liveimgs.remember(b.get("tool_use_id"), c)
+                if size:   # image renvoyée à Claude : l'app la demande aussitôt (sessions.image_bytes, « tool:<id>.<n> »), sa place est déjà connue
+                    ev["imgs"], ev["dims"] = len(size), size
                 out.append(ev)
                 if b.get("tool_use_id") in run.agents and not (txt or "").startswith("Async agent launched"):   # agent attendu par Claude : son travail est rendu ici
                     a = run.agents[b["tool_use_id"]]
@@ -412,7 +423,7 @@ def inject(run, text, files=None):
 WRITE_TOOLS = ("Edit,Write,MultiEdit,NotebookEdit,Bash,PowerShell,Task,Agent,SendMessage,CronCreate,CronDelete,"
                "RemoteTrigger,ScheduleWakeup,EnterWorktree,ExitWorktree,PushNotification,DesignSync,Monitor,Workflow")
 LOOK_ONLY = ("Read", "Glob", "Grep", "LS", "WebSearch", "WebFetch", "ToolSearch", "TodoWrite") + tuple("mcp__cbremote__" + x for x in (
-    "agents_list", "agent_history", "agent_ask", "ask_user", "routine_list", "routine_suggest", "pc_list", "pc_read", "skill_search", "skill_read",
+    "plan_update", "notes", "agents_list", "agent_history", "agent_ask", "ask_user", "routine_list", "routine_suggest", "pc_list", "pc_read", "skill_search", "skill_read",
     "geo_search", "geo_route", "trajet", "web_page", "browser_open", "browser_look", "browser_scroll", "browser_back", "browser_close", "desktop_look", "phone_look"))   # permis à un tour en lecture seule
 
 

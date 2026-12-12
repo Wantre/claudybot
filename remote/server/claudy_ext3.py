@@ -69,7 +69,102 @@ def _all_cloud(h, q, login, mine):
             "mirrored": sorted(mirr.values(), key=lambda x: x.get("updated") or 0, reverse=True)[:80]}
 
 
+def _all_carnet(h, q, login, mine):
+    srv, others = _peers(h, q, login, "/api/carnet" + ("?q=" + urllib.parse.quote(q["q"]) if q.get("q") else ""))
+    me = srv.me_name()
+    rows = [{**e, "pc": pc} for pc, items in [(me, mine)] + [(n, d.get("entries") or []) for n, d in others.items()] for e in items]
+    return {"entries": sorted(rows, key=lambda e: e.get("created") or "", reverse=True), "pc": me, "pcs": [me, *others]}
+
+
+def _carnet_get(h, p, q, login, J):
+    """Notes dictées et réunions (2.33)."""
+    from remote.server import carnet
+    if p == "/api/carnet":
+        return J(_all_carnet(h, q, login, carnet.listing(q.get("q")))) or True
+    _, _, _, i, act = (p.split("/") + [""])[:5]
+    try:
+        if act != "export":
+            return J(carnet.public(carnet.load(i))) or True
+        auth.audit("carnet-export", login=login, id=i)
+        d = carnet.export(i, str(q.get("lang") or "fr")[:2], q.get("transcript") != "0")
+        if not q.get("dl"):
+            return J(d) or True
+        body = d["markdown"].encode()
+        h.send_response(200)
+        h.send_header("Content-Type", "text/markdown; charset=utf-8")
+        h.send_header("Content-Disposition", "attachment; filename*=UTF-8''" + urllib.parse.quote(d["name"]))
+        h.send_header("Content-Length", str(len(body)))
+        h.send_header("Cache-Control", "no-store")
+        h.end_headers(); h.wfile.write(body)
+        return True
+    except KeyError as e:
+        return J({"error": str(e).strip("'\"")}, 404) or True
+
+
+def _public_get(h, q, login, J):
+    """2.33 : les pages mises en ligne, tous PC réunis (?all=1), et l'état des hébergeurs de ce PC."""
+    from remote.server import publics
+    srv, others = _peers(h, q, login, "/api/public")
+    me, mine = srv.me_name(), publics.listing()
+    rows = [{**x, "pc": pc} for pc, items in [(me, mine["pages"])] + [(n, d.get("pages") or []) for n, d in others.items()] for x in items]
+    return J({**mine, "hosts": publics.hosts(), "pages": sorted(rows, key=lambda x: x.get("updated") or "", reverse=True), "pc": me, "pcs": [me, *others]}) or True
+
+
+def _public_post(p, b, login, J):
+    from remote.server import publics
+    _, _, _, i, act = (p.split("/") + [""])[:5]
+    src = {k: b[k] for k in ("artifact",) if b.get(k)}   # l'application publie un artefact ; un fichier du projet passe par Claude, dans son dossier
+    try:
+        if i == "check":
+            return J(publics.check(src)) or True
+        if i == "settings":
+            auth.audit("pages-publiques-reglage", login=login)
+            return J(publics.settings(b)) or True
+        if i == "publish":
+            auth.audit("page-publique", login=login, id=b.get("artifact"), host=b.get("host"))
+            return J(publics.publish(src, b.get("host"), title=b.get("title"), confirm=bool(b.get("confirm")))) or True
+        if not publics.ID.match(i) or act not in ("update", "withdraw", "forget"):
+            return J({"error": "action inconnue"}, 404) or True
+        auth.audit("page-publique-" + act, login=login, id=i)
+        return J(publics.update(i, bool(b.get("confirm"))) if act == "update" else publics.withdraw(i) if act == "withdraw" else publics.forget(i)) or True
+    except publics.PublishError as e:
+        return J({"error": str(e)}, 409) or True
+
+
+def _carnet_post(p, b, login, J):
+    from remote.server import carnet
+    _, _, _, i, act = (p.split("/") + [""])[:5]
+    try:
+        if i == "suggest":
+            return J(carnet.suggest(b)) or True
+        if i == "note":
+            auth.audit("carnet-note", login=login)
+            return J(carnet.add(b)) or True
+        if act == "segs":
+            return J(carnet.segs(i, b)) or True
+        if act == "ask":
+            return J(carnet.ask(i, b.get("q"))) or True
+        if act not in ("finish", "edit", "delete", "undelete", "task"):
+            return J({"error": "action inconnue"}, 404) or True
+        auth.audit("carnet-" + act, login=login, id=i)
+        if act == "finish":
+            return J(carnet.finish(i)) or True
+        if act == "edit":
+            return J(carnet.edit(i, b)) or True
+        if act == "task":
+            return J(carnet.task(i, b.get("n"))) or True
+        return J(carnet.trash(i, act == "undelete")) or True
+    except KeyError as e:
+        return J({"error": str(e).strip("'\"")}, 404) or True
+    except (ValueError, TypeError) as e:
+        return J({"error": str(e)}, 400) or True
+
+
 def get(h, p, q, login, J):
+    if p == "/api/carnet" or p.startswith("/api/carnet/"):
+        return _carnet_get(h, p, q, login, J)
+    if p == "/api/public":
+        return _public_get(h, q, login, J)
     if p == "/api/cloud":
         from remote.server import cloud
         return J(_all_cloud(h, q, login, cloud.listing())) or True
@@ -214,6 +309,10 @@ def post(h, p, b, login, J):
             return J({"error": str(e)}, 400) or True
         if out is not None:
             return J(out) or True
+    if p.startswith("/api/carnet/"):
+        return _carnet_post(p, b, login, J)
+    if p.startswith("/api/public/"):
+        return _public_post(p, b, login, J)
     if p in ("/api/enhance", "/api/note"):   # 2.26 : réécritures par un modèle rapide, sans outils
         from remote.server import polish
         try:
@@ -239,6 +338,14 @@ def post(h, p, b, login, J):
         except KeyError as e:
             return J({"error": str(e).strip("'\"")}, 404) or True
         except ValueError as e:
+            return J({"error": str(e)}, 400) or True
+    if p == "/api/plan/artifact":   # 2.33 : la liste des tâches en page lisible, tenue à jour ensuite
+        from remote.server import plans
+        try:
+            return J(plans.open_page(str(b.get("session") or ""), str(b.get("lang") or "fr")[:2])) or True
+        except KeyError as e:
+            return J({"error": str(e).strip("'\"")}, 404) or True
+        except (ValueError, OSError) as e:
             return J({"error": str(e)}, 400) or True
     if p.startswith("/api/phone/"):   # 2.26 : contrôle du téléphone pendant un appel
         from remote.server import phone

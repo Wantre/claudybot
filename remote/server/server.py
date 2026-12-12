@@ -23,7 +23,7 @@ from remote.server import claudy_ext, agenthome, pinsync, convsync, agentlink, m
 
 APP = ROOT / "remote" / "app"          # real UI (designer)
 TESTC = ROOT / "remote" / "testclient"  # minimal test client
-VERSION = "2.32.0"
+VERSION = "2.33.0"
 EFFORTS = ["low", "medium", "high", "xhigh", "max"]
 SENT = {}   # envois récents identifiés par l'app (file hors ligne) -> réponse déjà donnée
 MODELS = [{"id": "auto", "label": "Auto (routeur)"}, {"id": "haiku", "label": "Haiku — rapide"},
@@ -604,7 +604,7 @@ class H(http.server.BaseHTTPRequestHandler):
         if tok:
             hd["X-CBR-Proxy-Token"] = tok
         try:
-            r, _used = peer_open(peer, self.path, hd, data=json.dumps(body).encode() if body is not None else None, method=method)
+            r, _used = peer_open(peer, self.path, hd, data=json.dumps(body).encode() if body is not None else None, method=method, timeout=200 if re.search(r"/api/(carnet/(\w+/ask|suggest)|public/)", self.path) else 60)
         except Exception as e:
             logs.log("error", f"relais vers {peer['name']} impossible : {type(e).__name__}")
             return self.send_json({"error": f"PC {peer['name']} injoignable : {type(e).__name__}"}, 502)

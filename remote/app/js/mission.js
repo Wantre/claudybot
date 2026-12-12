@@ -91,12 +91,13 @@ export async function detailSheet(id, { onChange } = {}) {
 }
 
 /** Bandeau dans la conversation : suit la mission de cette conversation (sondage doux). Rend { refresh, stop, el }. */
-export function missionBar(getSid, { onOpen } = {}) {
+export function missionBar(getSid, { onOpen, onChange } = {}) {
   const box = el(`<div class="msn-bar" role="status" aria-live="polite" hidden></div>`);
   const KEY = "cbr.msn.seen";
   let timer = 0, cur = null, off = false;
   const seen = () => { try { return JSON.parse(localStorage.getItem(KEY) || "[]"); } catch { return []; } };
   const paint = () => {
+    onChange && onChange(cur);
     if (!cur || (!live(cur) && seen().includes(cur.id + ":" + cur.status))) { box.hidden = true; return; }
     box.hidden = false; box.dataset.st = cur.status;
     box.innerHTML = `<span class="msn-orb" aria-hidden="true">${icon(live(cur) ? "bolt" : cur.status === "done" ? "check" : "alert")}</span>

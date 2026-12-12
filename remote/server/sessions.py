@@ -1,6 +1,7 @@
 """Read Claude Code sessions from ~/.claude/projects/*/*.jsonl (read-only)."""
 import json, os, pathlib, datetime, re, hashlib, threading, time
 from core import common, redact
+from remote.server import liveimgs, plans
 
 _cache = {}
 
@@ -191,15 +192,20 @@ def agent_detail(session_id, tool_id, limit=200):
             continue
         if m.get("toolUseId") != tool_id:
             continue
-        log, steps, prompt = meta.with_name(meta.name.replace(".meta.json", ".jsonl")), [], ""
-        for raw in log.read_text(encoding="utf-8", errors="replace").splitlines() if log.is_file() else []:
+        log, steps, prompt, imgs, pos = meta.with_name(meta.name.replace(".meta.json", ".jsonl")), [], "", [], 0
+        aid = log.stem[len("agent-"):]
+        for raw in log.read_bytes().splitlines(keepends=True) if log.is_file() else []:
+            off, pos = pos, pos + len(raw)
             try:
-                d = json.loads(raw)
+                d = json.loads(raw.decode("utf-8", "replace"))
             except ValueError:
                 continue
             c = (d.get("message") or {}).get("content")
             if d.get("type") == "user" and not prompt and not d.get("isMeta"):
                 prompt = c if isinstance(c, str) else _text_of(c)
+            for bi, b in enumerate(c if d.get("type") == "user" and isinstance(c, list) else []):   # images qu'il a regardées (2.33)
+                if isinstance(b, dict) and b.get("type") == "tool_result":
+                    imgs += [{"ref": f"sub:{aid}:{off}.{bi}.{k}", "dims": liveimgs.dims(x)} for k, _, x in liveimgs.blocks(b.get("content"))]
             for b in c if d.get("type") == "assistant" and isinstance(c, list) else []:
                 if b.get("type") == "tool_use":
                     i = b.get("input") if isinstance(b.get("input"), dict) else {}
@@ -208,7 +214,7 @@ def agent_detail(session_id, tool_id, limit=200):
                 elif b.get("type") == "text" and (b.get("text") or "").strip():
                     steps.append({"tool": None, "text": redact.redact(b["text"].strip())[:1500]})
         return {"name": m.get("agentType"), "desc": m.get("description"), "finished": bool(m.get("finished")), "stopped": bool(m.get("stoppedByUser")),
-                "prompt": redact.redact(prompt)[:4000], "steps": steps[-limit:], "total": len(steps)}
+                "prompt": redact.redact(prompt)[:4000], "steps": steps[-limit:], "total": len(steps), "imgs": imgs[-40:]}
     return None
 
 _REMINDER = re.compile(r"<system-reminder>.*?</system-reminder>", re.S)
@@ -272,7 +278,7 @@ def _parse_line(d, off, items, shared, asks=None, timg=None, agents=None):
                         _remember(shared, m.group(0))
         elif bt == "image" and t == "user" and (b.get("source") or {}).get("type") == "base64":
             items.append({"role": "user", "kind": "image", "ref": f"{off}.{bi}", "ts": ts,
-                          "mime": (b.get("source") or {}).get("media_type") or "image/png"})
+                          "mime": (b.get("source") or {}).get("media_type") or "image/png", "dims": liveimgs.dims((b.get("source") or {}).get("data"))})
         elif bt == "thinking" and (b.get("thinking") or "").strip():
             items.append({"role": "assistant", "kind": "thinking", "text": b["thinking"][:6000], "ts": ts})
         elif bt == "tool_use":
@@ -316,36 +322,49 @@ def _parse_line(d, off, items, shared, asks=None, timg=None, agents=None):
                         and (x.get("source") or {}).get("type") == "base64" and (x.get("source") or {}).get("media_type") in IMG_MIMES][:8]
                 if refs:
                     it["imgs"] = refs
+                    it["dims"] = [liveimgs.dims(x[2]) for x in liveimgs.blocks(rc)]
                     if timg is not None and b.get("tool_use_id") and len(timg) < _SHARED_MAX:
                         timg[b["tool_use_id"]] = refs
             items.append(it)
 
+_load_locks, _load_guard = {}, threading.Lock()
+
 def _load(f):
-    st = f.stat(); k = str(f); e = _hist.get(k)
+    """Une conversation n'est lue que par un fil à la fois (2.33) : dix images demandées ensemble après un redémarrage relisaient
+    dix fois une conversation de plusieurs centaines de Mo, et les dernières n'arrivaient jamais."""
+    k = str(f)
+    with _load_guard:
+        lk = _load_locks.setdefault(k, threading.Lock())
+    with lk:
+        return _load_one(f, k)
+
+def _load_one(f, k):
+    st = f.stat(); e = _hist.get(k)
     if not e or st.st_size < e["pos"]:
-        e = {"pos": 0, "items": [], "shared": set(), "asks": set(), "timg": {}, "agents": set()}
+        e = {"pos": 0, "items": [], "shared": set(), "asks": set(), "timg": {}, "agents": set(), "plan": None, "plog": {}}
     if st.st_size > e["pos"]:
         with open(f, "rb") as h:
-            h.seek(e["pos"]); data = h.read()
-        end = data.rfind(b"\n")
-        if end >= 0:   # seulement les lignes complètes (Claude peut être en train d'écrire)
-            off = e["pos"]
-            for raw in data[:end + 1].split(b"\n"):
+            h.seek(e["pos"])
+            for raw in h:
+                if not raw.endswith(b"\n"):   # seulement les lignes complètes (Claude peut être en train d'écrire)
+                    break
                 if raw.strip():
                     try:
                         d = json.loads(raw.decode("utf-8", "replace"))
-                        _parse_line(d, off, e["items"], e["shared"], e["asks"], e["timg"], e["agents"])
-                        mdl = (d.get("message") or {}).get("model") if d.get("type") == "assistant" and not d.get("isSidechain") else None
-                        if mdl and mdl.startswith("claude-"):
-                            e["model"] = mdl   # modèle de la dernière réponse
+                        _parse_line(d, e["pos"], e["items"], e["shared"], e["asks"], e["timg"], e["agents"])
+                        if d.get("type") == "assistant" and not d.get("isSidechain"):
+                            m = d.get("message") or {}
+                            if str(m.get("model") or "").startswith("claude-"):
+                                e["model"] = m["model"]   # modèle de la dernière réponse
+                            e["plan"] = plans.from_message(e["plan"], m, d.get("timestamp"), e["plog"])   # 2.33 : liste des tâches
                     except Exception:
                         pass
-                off += len(raw) + 1
-            e["pos"] += end + 1
+                e["pos"] += len(raw)
     e["mtime"] = st.st_mtime
-    _hist[k] = e
-    if len(_hist) > 40:
-        _hist.pop(next(iter(_hist)))
+    with _load_guard:
+        _hist[k] = e
+        if len(_hist) > 40:
+            _hist.pop(next(iter(_hist)))
     return e
 
 def history(session_id, limit=400, after=None):
@@ -362,7 +381,18 @@ def history(session_id, limit=400, after=None):
     items = [dict(x) for x in allit[base:]]
     m = _meta(f)
     import time as _t
-    return {"session": m, "items": items, "base": base, "total": tot, "active": _t.time() - e["mtime"] < 20, "model": e.get("model")}
+    return {"session": m, "items": items, "base": base, "total": tot, "active": _t.time() - e["mtime"] < 20, "model": e.get("model"), "plan": plans.public(e.get("plan"))}
+
+def plan_of(session_id, cached=False, before=None):
+    """Liste des tâches écrite par Claude dans cette conversation (dernier état), ou None. cached : seulement si elle est déjà lue.
+    before : identifiant d'un appel d'outil ; s'il est déjà écrit dans la conversation, rend l'état d'avant lui (sinon il compterait deux fois)."""
+    f = find_file(session_id)
+    if not f:
+        return None
+    e = _hist.get(str(f)) if cached else _load(f)
+    if e and before and before in e["plog"]:
+        return e["plog"][before]
+    return e.get("plan") if e else None
 
 def wait_change(session_id, after, timeout=25.0):
     """Attente active : rend la main dès que la session a de nouveaux éléments après `after` (ou au bout du délai)."""
@@ -389,11 +419,20 @@ def shared_ok(session_id, path):
 def image_bytes(session_id, ref):
     """Image collée dans un message (bloc base64 du transcript) : (octets, type) ou None."""
     import base64, re as _re
+    t = _re.fullmatch(r"tool:([\w-]{6,80})\.(\d{1,2})", ref or "")
+    if t:   # image d'un résultat d'outil qui vient d'arriver : gardée en mémoire (2.33), sinon retrouvée dans la conversation
+        got = liveimgs.get(t.group(1), int(t.group(2)))
+        if got:
+            return got
     f = find_file(session_id)
     if not f:
         return None
-    t = _re.fullmatch(r"tool:([\w-]{6,80})\.(\d{1,2})", ref or "")
-    if t:   # image d'un résultat d'outil qui vient d'arriver (le direct ne connaît pas encore la place dans le fichier)
+    a = _re.fullmatch(r"sub:([\w-]{4,80}):(\d+\.\d+\.\d+)", ref or "")
+    if a:   # image vue par un agent de cette conversation (son propre journal)
+        f, ref = f.with_suffix("") / "subagents" / f"agent-{a.group(1)}.jsonl", a.group(2)
+        if not f.is_file():
+            return None
+    if t:
         refs = _load(f)["timg"].get(t.group(1)) or []
         k = int(t.group(2))
         if k >= len(refs):

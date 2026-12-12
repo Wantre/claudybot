@@ -20,18 +20,19 @@
 
 > Projet indépendant, non affilié à Anthropic. « Claude » et « Claude Code » sont des marques d’Anthropic. ClaudyBot pilote l’outil officiel `claude` déjà installé et connecté sur votre PC ; il ne contourne aucune limite. L’interface existe en français, anglais et espagnol. Les captures montrent des données d’exemple.
 
-## Nouveau dans la 2.28
+## Nouveau dans la 2.33
 
-Écrivez maintenant, envoyez plus tard ; rangez vos cartes et mots de passe dans un coffre ; emportez le copilote hors de l’application.
+Dictez vos idées, laissez le téléphone écouter une réunion, suivez le travail de Claude en images, et mettez une page en ligne en deux touches.
 
-<table><tr><td width="260" valign="top"><img src="docs/media/tel-partout.webp" alt="La barre du copilote par-dessus une autre application, avec la réponse de Claude." width="240"></td><td valign="top">
+<table><tr><td width="260" valign="top"><img src="docs/media/tel-idees.webp" alt="Dictée d’idées dans une conversation : Claude propose ce qui manque pendant que vous parlez." width="240"></td><td valign="top">
 <ul>
-<li><b>Copilote partout</b> : Pendant un appel, « Continuer hors de ClaudyBot » : parlez, notez et capturez depuis un site, un jeu ou un autre projet.</li>
-<li><b>Envoyer plus tard</b> : Appui long sur « Envoyer » : après la réponse en cours, à la réinitialisation du quota ou à l’heure choisie.</li>
-<li><b>Quota atteint, rien de perdu</b> : Le PC garde le message et l’envoie seul. Tant qu’il n’est pas parti, vous le modifiez ou le supprimez.</li>
-<li><b>Coffre personnel</b> : Identifiants, cartes bancaires, adresses, IBAN, Wi-Fi et notes, chiffrés sur le PC et jamais envoyés à Claude.</li>
-<li><b>Dessiner sur une image</b> : Touchez une image jointe, annotez-la : elle remplace l’originale dans la conversation.</li>
-<li><b>Partager un projet</b> : Envoyez le lien GitHub ou invitez des comptes précis, avec votre PIN.</li>
+<li><b>Réunions</b> : Posez le téléphone sur la table : il écoute, puis Claude rend le résumé, les décisions, les actions, les questions ouvertes et des sources vérifiables. Tout se relit, se corrige et se retrouve.</li>
+<li><b>Idées dictées</b> : Parlez en vrac dans la conversation. Claude sépare vos idées, les complète à part et les range par projet dans l’écran Notes.</li>
+<li><b>Claude propose pendant que vous parlez</b> : Aux pauses, il glisse à voix haute ce que vous n’aviez pas prévu. Vous gardez ou vous ignorez.</li>
+<li><b>Images dans le fil</b> : Ce que Claude regarde ou produit s’affiche directement dans la conversation, comme dans l’application Claude.</li>
+<li><b>Liste des tâches toujours visible</b> : Au-dessus du champ de message : la tâche en cours, réduite ou dépliée, et le plan dans les artefacts.</li>
+<li><b>Pages publiques</b> : Mettez un artefact en ligne gratuitement, sur GitHub Pages ou sans compte. Rien ne part sans votre accord, et une clé trouvée dans la page arrête tout.</li>
+<li><b>Plus lisible sur téléphone</b> : Tableaux qui défilent sans mots coupés, barre du bas qui glisse vers d’autres sections.</li>
 </ul>
 </td></tr></table>
 
@@ -45,9 +46,13 @@ La même interface sur téléphone et sur ordinateur : le tour en cours, la repr
 
 <table>
 <tr><td width="240" valign="top"><img src="docs/media/tel-conversation.webp" alt="Reprendre une conversation" width="220"></td><td valign="top">
-<h3>Reprendre une conversation</h3><p>Les mêmes conversations que dans Claude Code, avec les réponses en direct.</p><ul><li>Réflexion, commandes et fichiers repliés sur une ligne.</li><li>Diff par tour : accepter, annuler, commenter une ligne.</li><li>Dupliquer, reprendre, mode plan, bouton Stop.</li><li>Cartes, tableaux, aperçus HTML et SVG, fichiers à télécharger.</li></ul></td></tr>
+<h3>Reprendre une conversation</h3><p>Les mêmes conversations que dans Claude Code, avec les réponses en direct.</p><ul><li>Réflexion, commandes et fichiers repliés sur une ligne.</li><li>Diff par tour : accepter, annuler, commenter une ligne.</li><li>Dupliquer, reprendre, mode plan, bouton Stop.</li><li>Images vues ou produites par Claude et liste des tâches, sans rien ouvrir.</li><li>Cartes, tableaux lisibles sur téléphone, aperçus HTML et SVG, fichiers à télécharger.</li></ul></td></tr>
 <tr><td width="240" valign="top"><img src="docs/media/tel-appel.webp" alt="Appeler, montrer, laisser faire" width="220"></td><td valign="top">
 <h3>Appeler, montrer, laisser faire</h3><p>Parlez à Claude pendant qu’il travaille, et montrez-lui ce que vous voyez.</p><ul><li>Écran partagé, captures annotées ou photo, dans ClaudyBot comme par-dessus vos applications.</li><li>Mode Notes à la voix : « mode notes », « fin des notes ».</li><li>PC ou téléphone prêté avec le PIN, pour un temps limité ; chaque geste demandé, sauf si vous choisissez le mode libre.</li><li>Raccrocher rend tout.</li></ul></td></tr>
+<tr><td width="240" valign="top"><img src="docs/media/tel-reunion.webp" alt="Poser le téléphone pendant une réunion" width="220"></td><td valign="top">
+<h3>Poser le téléphone pendant une réunion</h3><p>Il écoute, vous participez. Le compte rendu vous attend à la fin.</p><ul><li>Résumé, décisions, actions avec leur responsable et leur date, questions restées ouvertes.</li><li>Chaque ligne renvoie au passage où c’est dit ; les sources viennent d’une vraie recherche.</li><li>Un appui pose un repère, même depuis la notification, écran éteint.</li><li>Aucun son n’est gardé : seulement le texte, sur votre PC.</li></ul></td></tr>
+<tr><td width="240" valign="top"><img src="docs/media/tel-idees.webp" alt="Dicter vos idées" width="220"></td><td valign="top">
+<h3>Dicter vos idées</h3><p>Parlez en vrac, Claude range.</p><ul><li>Une note par idée, dans le bon projet, avec ce qu’il propose en plus bien séparé.</li><li>Propositions à voix haute pendant vos pauses, si vous le voulez.</li><li>Une note devient une tâche, ou un travail confié à Claude.</li></ul></td></tr>
 <tr><td width="240" valign="top"><img src="docs/media/tel-editeur.webp" alt="Annoter une capture" width="220"></td><td valign="top">
 <h3>Annoter une capture</h3><p>Entourez, fléchez, floutez avant d’envoyer.</p><ul><li>Bouton, menu « + » ou /capture.</li><li>Les fenêtres de mots de passe et de banque sont noircies par les applications Windows et Android.</li><li>La légende de vos annotations part avec l’image.</li></ul></td></tr>
 <tr><td width="240" valign="top"><img src="docs/media/tel-permission.webp" alt="Autoriser, ou refuser" width="220"></td><td valign="top">
@@ -63,7 +68,7 @@ La même interface sur téléphone et sur ordinateur : le tour en cours, la repr
 <tr><td width="240" valign="top"><img src="docs/media/tel-agents.webp" alt="Des agents à vous" width="220"></td><td valign="top">
 <h3>Des agents à vous</h3><p>Chacun avec sa consigne, son avatar, son modèle, ses outils et sa mémoire.</p><ul><li>Studio d’agents, évaluations et retour à la version précédente.</li><li>Groupes de 2 à 6 agents et mentions @.</li><li>Navigateur dédié par agent, avec vue en direct : les mots de passe et les paiements restent pour vous.</li></ul></td></tr>
 <tr><td width="240" valign="top"><img src="docs/media/tel-routines.webp" alt="Faire travailler le PC sans vous" width="220"></td><td valign="top">
-<h3>Faire travailler le PC sans vous</h3><p>Des routines à l’heure ou sur événement.</p><ul><li>Horaire, fichier modifié, webhook, fin d’un tour, PC en ligne, e-mail reçu.</li><li>Essai à blanc en lecture seule, historique, retour arrière.</li><li>Tâches en tableau, à confier à Claude.</li></ul></td></tr>
+<h3>Faire travailler le PC sans vous</h3><p>Des routines à l’heure ou sur événement.</p><ul><li>Missions autonomes : un objectif, une durée, et Claude enchaîne puis vérifie son travail.</li><li>Horaire, fichier modifié, webhook, fin d’un tour, PC en ligne, e-mail reçu.</li><li>Essai à blanc en lecture seule, historique, retour arrière.</li><li>Tâches en tableau, à confier à Claude.</li></ul></td></tr>
 <tr><td width="240" valign="top"><img src="docs/media/tel-memoire.webp" alt="Une mémoire que vous tenez" width="220"></td><td valign="top">
 <h3>Une mémoire que vous tenez</h3><p>Ce que Claude relit à chaque session, visible et modifiable.</p><ul><li>Profil, règles, préférences, projets.</li><li>Liste ou carte, recherche dans tout : conversations, fichiers, journaux.</li></ul></td></tr>
 <tr><td width="240" valign="top"><img src="docs/media/tel-appareils.webp" alt="Contrôler vos machines" width="220"></td><td valign="top">
@@ -77,7 +82,7 @@ La même interface sur téléphone et sur ordinateur : le tour en cours, la repr
 | **Voix** | Dictée dans le champ de message · Appel mains libres pendant que Claude travaille · Modèles libres sur le PC, ou voix en ligne au choix · Une voix par agent |
 | **Extensions** | Plugins des marketplaces, analysés avant installation · Connecteurs MCP et connecteurs du compte Claude · Skills : installer par lien, activer, modifier · Duel : deux modèles côte à côte |
 | **Au quotidien** | Palette Ctrl K et six profils · « Pendant ton absence » au retour · Brouillons gardés, envoi hors ligne · Conversations éphémères |
-| **Fichiers** | Lecture : texte, image, PDF, Word, Excel, PowerPoint · Passages touchés puis cités à Claude · Artefacts versionnés sur votre réseau · Recherche par le sens avec Ollama, en option |
+| **Fichiers** | Lecture : texte, image, PDF, Word, Excel, PowerPoint · Passages touchés puis cités à Claude · Artefacts versionnés sur votre réseau · Pages mises en ligne gratuitement, avec votre accord, et retirables · Recherche par le sens avec Ollama, en option |
 | **Entretien** | Mises à jour signées depuis GitHub, avec retour arrière · Santé de chaque PC, trace de chaque tour, journal d’audit · Veille des nouveautés de Claude Code |
 | **Secrets** | Formulaires que l’IA ne voit jamais · Coffre de Windows · Secrets masqués dans les journaux et chez l’invité |
 
@@ -165,6 +170,7 @@ ClaudyBot exécute des commandes sur vos machines : il est construit pour rester
 
 ## Limites connues
 
+- Le compte rendu d’une réunion ne dit pas qui parle, sauf si un nom est prononcé. L’écoute d’une longue réunion réelle sur un vrai téléphone n’a pas encore été essayée.
 - La barre d’appel et le partage d’écran sur Android ont été essayés sur l’émulateur Android 14 de Google, pas encore sur un vrai téléphone ; la reconnaissance vocale n’y a pas été essayée.
 - Un jeu en plein écran exclusif sous Windows peut cacher la barre : choisissez « plein écran fenêtré ».
 - Android installé hors Play Store peut demander « Autoriser les paramètres restreints » avant le service d’accessibilité.

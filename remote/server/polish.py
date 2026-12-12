@@ -50,12 +50,12 @@ def _context(session):
 LIMIT = "Votre limite d'abonnement Claude est atteinte. Réessayez après sa réinitialisation."
 
 
-def _run(instruction, data, tag, failed):
+def _run(instruction, data, tag, failed, model="haiku", timeout=90):
     # demandé par Monsieur : aucun garde-fou de budget ici (2.28.1). Seule une vraie limite de Claude peut le refuser.
     try:
-        cp = subprocess.run([*runner.claude_argv(), "-p", instruction, "--output-format", "json", "--model", "haiku", "--max-turns", "1", "--tools", "",
+        cp = subprocess.run([*runner.claude_argv(), "-p", instruction, "--output-format", "json", "--model", model, "--max-turns", "1", "--tools", "",
                              "--strict-mcp-config", "--no-session-persistence"], input=data, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                            timeout=90, cwd=str(common.root()), creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                            timeout=timeout, cwd=str(common.root()), creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         lines = [l for l in cp.stdout.splitlines() if l.strip().startswith("{")]
         out = json.loads(lines[-1]) if lines else {}
         budget.record(out.get("total_cost_usd") or 0, tag)
