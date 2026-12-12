@@ -1,6 +1,6 @@
 // ClaudyBot Remote : coque hors ligne (cache-first pour les assets, network-first pour index) + Web Push.
 // Les appels /api/ ne sont jamais mis en cache.
-const VERSION = "cbr-2.31.0"; const MEDIA = "cbr-media-1", MEDIA_MAX = 300;
+const VERSION = "cbr-2.32.0"; const MEDIA = "cbr-media-1", MEDIA_MAX = 300;
 const SHELL = ["/", "/index.html", "/manifest.webmanifest",
   "/css/tokens.css", "/css/app.css", "/css/screens.css", "/css/chat.css", "/css/claudy.css", "/css/agents.css", "/css/design.css",
   "/js/main.js", "/js/api.js", "/js/mock.js", "/js/state.js", "/js/ui.js", "/js/icons.js", "/js/md.js", "/js/mascot.js",

@@ -603,6 +603,12 @@ def start(port, message, cwd, session_id=None, model="auto", effort=None, agent=
         except Exception as e:
             logs.exc("messages en attente", e)
         run.meta["queue_seen"] = True
+        try:   # mode autonome (2.32) : la mission décide de la suite
+            if run.meta.get("mission"):
+                from remote.server import autopilot
+                autopilot.on_turn_end(run, not last.get("is_error"), bool(last.get("limit")), bool(run.meta.get("cancelled")))
+        except Exception as e:
+            logs.exc("mission", e)
         try:   # routines « à la fin d'un tour »
             from remote.server import triggers
             triggers.on_turn_end(run)
@@ -720,7 +726,13 @@ def perm_request(rid, token, tool, tool_input, timeout=None):
 
 def wait_secs(run):
     """Combien de temps Claude attend une autorisation avant de continuer sans elle."""
+    if run.meta.get("mission"):   # 2.32 : Monsieur n'est pas là : la demande reste ouverte (late.py), Claude continue vite
+        return 1 if run.meta.get("nowait") else min(PERM_WAIT, MISSION_WAIT())
     return 1 if run.meta.get("nowait") else PERM_WAIT
+
+def MISSION_WAIT():
+    from remote.server import autopilot
+    return autopilot.MISSION_WAIT
 
 def _late_allow(run, tool, tool_input):
     emit_up(run, {"t": "perm_auto", "tool": tool, "input": json.dumps(tool_input, ensure_ascii=False)[:300], "why": "accord donné après coup"})

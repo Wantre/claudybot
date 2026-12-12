@@ -430,7 +430,7 @@ export function createComposer({ readOnly = false, needProject = false, onSend, 
   if (!readOnly) polish = attachPolish({ composer: c, field: $(".field", c), ta, session: sessionId, changed: () => { grow(); valid(); keep(); } });
   paintCtx(); valid();
   return {
-    el: c, focus: () => ta.focus(), setText: (t) => { ta.value = t; grow(); valid(); },
+    el: c, focus: () => ta.focus(), getText: () => ta.value, setText: (t) => { ta.value = t; grow(); valid(); },
     setRunning(on) { stop.hidden = !on; c.classList.toggle("running", on); valid(); },
     /** Renvoie un message mis en attente, tel qu'il avait été préparé. */
     resend: (b) => onSend(b),

@@ -34,6 +34,7 @@ import * as Duel from "./screens/duel.js";
 import * as Echanges from "./screens/echanges.js";
 import * as Sante from "./screens/sante.js";
 import * as Maj from "./screens/maj.js";
+import * as Missions from "./screens/missions.js";
 import * as EntrePC from "./screens/entrepc.js";
 import "./artifacts.js";
 import { flush as flushOutbox, pending as outbox } from "./outbox.js";
@@ -57,7 +58,7 @@ const ROUTES = [
   [/^$/, Home, "home"], [/^tableau$/, Home, "home"], [/^agents$/, Agents, "agents"], [/^agent\/(.+)$/, Agent, "agents"], [/^projets$/, Projects, "projets"], [/^conversations$/, Convos, "conversations"],
   [/^chat\/(.+)$/, Chat, "conversations"], [/^taches$/, Tasks, "taches"], [/^memoire$/, Memory, "memoire"],
   [/^coffre$/, Coffre, "coffre"], [/^reglages$/, Settings, "reglages"], [/^notifications$/, Inbox, null], [/^appareils$/, Devices, "appareils"], [/^journaux$/, Logs, "journaux"], [/^limites$/, Limites, "limites"],
-  [/^comptes$/, Comptes, "comptes"], [/^stockage$/, Stockage, "stockage"], [/^skills$/, Skills, "reglages"], [/^extensions$/, Extensions, "reglages"], [/^absence$/, Absence, null], [/^voix$/, Voix, "reglages"], [/^recherche$/, Recherche, null], [/^couts$/, Couts, "limites"], [/^(?:artefacts|pages)$/, Artefacts, "artefacts"], [/^cloud$/, Cloud, "cloud"], [/^duel$/, Duel, null], [/^echanges$/, Echanges, null], [/^sante$/, Sante, "appareils"], [/^maj$/, Maj, "reglages"], [/^entre-pc$/, EntrePC, "appareils"], [/^navigateur$/, Navigateur, null], [/^bureau$/, Bureau, "reglages"], [/^importer$/, Importer, "reglages"], [/^contexte$/, Contexte, "reglages"], [/^assistant$/, Assistant, null], [/^fichiers$/, Fichiers, "projets"], [/^code$/, Code, "projets"],
+  [/^comptes$/, Comptes, "comptes"], [/^stockage$/, Stockage, "stockage"], [/^skills$/, Skills, "reglages"], [/^extensions$/, Extensions, "reglages"], [/^absence$/, Absence, null], [/^voix$/, Voix, "reglages"], [/^missions$/, Missions, "taches"], [/^recherche$/, Recherche, null], [/^couts$/, Couts, "limites"], [/^(?:artefacts|pages)$/, Artefacts, "artefacts"], [/^cloud$/, Cloud, "cloud"], [/^duel$/, Duel, null], [/^echanges$/, Echanges, null], [/^sante$/, Sante, "appareils"], [/^maj$/, Maj, "reglages"], [/^entre-pc$/, EntrePC, "appareils"], [/^navigateur$/, Navigateur, null], [/^bureau$/, Bureau, "reglages"], [/^importer$/, Importer, "reglages"], [/^contexte$/, Contexte, "reglages"], [/^assistant$/, Assistant, null], [/^fichiers$/, Fichiers, "projets"], [/^code$/, Code, "projets"],
 ];
 // 2.13 : le Tableau ouvre l'app (aucun écran intermédiaire) ; sur téléphone, les 5 premiers onglets forment la barre flottante.
 const TABS = [["home", "#/", "home", "Tableau"], ["agents", "#/agents", "agent", "Agents"], ["conversations", "#/conversations", "chat", "Conversations"],

@@ -27,6 +27,7 @@ import { groupSheet, suggestCard, stackAvatars } from "../team.js";
 import { ensureConnectors, connectorTool, appIcon } from "../connectors.js";
 import { newCid, queueSend, unqueue } from "../outbox.js";
 import { queueRow, isOpen } from "../later.js";
+import { missionBar, startSheet, openStarted } from "../mission.js";
 import { ensurePc, switchPc } from "../pcroute.js";
 import { setupQuotes, splitQuotes, quoteCards, findQuoted } from "../quote.js";
 import { createSpeaker } from "../speech.js";
@@ -210,6 +211,7 @@ export async function render(root, { params, query, setBar }) {
     const a = agentInfo;
     convMenu({
       sid, session, agent: a, cwd, usage: document.querySelector("#cb-ctx span")?.textContent || "",
+      mission: () => startSheet({ cwd, session: sid || undefined, goal: composer.getText().trim(), onStarted: openStarted }),
       rename: renameConv, find: findInThread, forfait: openCtx, guest: () => guestSheet(sid), restyle: (v) => (convStyle = v),
       lastText: $$(".msg.user .bubble", thread).pop()?.textContent || "",
       fork: () => { forkNext = true; toast("Écrivez la suite : elle partira dans une copie, l'originale reste telle quelle.", { ms: 6000 }); composer.focus(); },
@@ -677,7 +679,7 @@ export async function render(root, { params, query, setBar }) {
     if (!Array.isArray(items)) items = (await api.queue().catch(() => null))?.items;
     if (!alive || !items) return;
     // un message de ce fil vient de partir : on l'affiche et on suit sa réponse
-    const gone = items.find((x) => x.status === "started" && x.run && mine.has(x.id) && !shownRuns.has(x.run) && (!sid || x.session === sid || !x.session));
+    const gone = items.find((x) => x.status === "started" && x.run && !shownRuns.has(x.run) && (mine.has(x.id) || (x.mission && sid && x.session === sid && Date.now() - Date.parse(x.sent) < 30000)) && (!sid || x.session === sid || !x.session));
     paintQueue(items);
     if (gone && !run && !sending && sid) {
       shownRuns.add(gone.run); mine.delete(gone.id);
@@ -860,6 +862,8 @@ export async function render(root, { params, query, setBar }) {
   });
   await Promise.race([ensureConnectors(), new Promise((r) => setTimeout(r, 1200))]);   // icônes des applications dans le fil
   root.append(composer.el);
+  const msn = missionBar(() => sid);   // 2.32 : bandeau de la mission autonome de cette conversation
+  composer.el.prepend(msn.el);
   if (!query.get("text")) composer.draft(draftId(sid));
   if (isNew && query.get("group")) {
     try { groupInfo = ((await cb.groups()).groups || []).find((g) => g.id === query.get("group")) || null; } catch { groupInfo = null; }
@@ -868,6 +872,7 @@ export async function render(root, { params, query, setBar }) {
   }
   if (query.get("project") && cwd) composer.setProject({ name: query.get("project"), cwd });
   if (query.get("text")) { composer.setText(query.get("text")); setTimeout(() => composer.focus(), 300); }
+  if (isNew && query.get("mission")) setTimeout(() => cwd ? startSheet({ cwd, goal: composer.getText().trim(), onStarted: openStarted }) : toast("Choisissez d'abord le projet, puis ouvrez le menu › Mission autonome.", { ms: 6000 }), 400);
   if (agentQ) { agentInfo = { slug: agentQ.slug, name: agentQ.name, avatar: null }; bar(agentQ.name, ""); }
   if (agentQ && isNew && !cwd) {   // dossier de l'agent (créé au besoin) : la session reprend sa personnalité, ses skills et son dossier
     try { const st = await cb.homeStart(agentQ.slug); cwd = st.cwd; composer.setProject({ name: agentQ.name, cwd }); }
@@ -1042,5 +1047,5 @@ export async function render(root, { params, query, setBar }) {
   });
   const queueTimer = setInterval(() => { if (alive && waiting.length && document.visibilityState === "visible") refreshQueue(); }, 4000);
   refreshQueue();
-  return { leave: () => { alive = false; deck.stop(); dropQuotes(); setDrawHandler(null); speaker?.stop(); clearInterval(queueTimer); composer.leave(); closeStream && closeStream(); clearInterval(syncTimer); document.removeEventListener("visibilitychange", onVis); window.removeEventListener("cb-send", onCbSend); window.removeEventListener("cb-outbox-sent", onOutbox); } };
+  return { leave: () => { alive = false; deck.stop(); dropQuotes(); setDrawHandler(null); speaker?.stop(); clearInterval(queueTimer); msn.stop(); composer.leave(); closeStream && closeStream(); clearInterval(syncTimer); document.removeEventListener("visibilitychange", onVis); window.removeEventListener("cb-send", onCbSend); window.removeEventListener("cb-outbox-sent", onOutbox); } };
 }

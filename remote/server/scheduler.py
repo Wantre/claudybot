@@ -252,6 +252,11 @@ def tick(now=None):
         safebox.tick()
     except Exception as e:
         logs.exc("sauvegarde", e)
+    try:   # missions autonomes (2.32) : relancer celles dont le tour s'est perdu, finir celles dont le temps est écoulé
+        from remote.server import autopilot
+        autopilot.tick()
+    except Exception as e:
+        logs.exc("missions", e)
     try:   # tours remis à la réinitialisation du quota
         from remote.server import resume
         resume.tick()

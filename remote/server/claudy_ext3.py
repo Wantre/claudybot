@@ -24,10 +24,11 @@ def stop_all(why, quiet=False):
             closed += 1
         except Exception as e:
             logs.exc("arrêt global", e)
-    from remote.server import resume
+    from remote.server import resume, autopilot
     resume.pause_all("tout a été arrêté")
-    auth.audit("stop-all", why=why, turns=turns, browsers=closed, desktop=lent)
-    return {"turns": turns, "browsers": closed, "desktop": lent}
+    missions = autopilot.stop_all(why)
+    auth.audit("stop-all", why=why, turns=turns, browsers=closed, desktop=lent, missions=missions)
+    return {"turns": turns, "browsers": closed, "desktop": lent, "missions": missions}
 
 
 def _peers(h, q, login, path):

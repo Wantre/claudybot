@@ -306,6 +306,19 @@ def form_answer_ok(fields, value):
         if t in ("text", "long") and not (isinstance(v, str) and len(v) <= 4000): return False
     return True
 
+def _mission_ask_wait(parent):
+    """2.32 : dans une mission autonome Monsieur est absent : la question n'attend que quelques secondes."""
+    if parent.meta.get("mission"):
+        from remote.server import autopilot
+        return autopilot.ASK_WAIT
+    return ASK_WAIT
+
+def _no_answer(parent):
+    if parent.meta.get("mission"):
+        return ("Monsieur est absent (mission autonome) : choisis toi-même la meilleure option, écris une ligne « DECISION : … » qui dit ce que tu as choisi et pourquoi, "
+                "et continue sans attendre.")
+    return "Pas de réponse de Monsieur (délai dépassé) : continue sans, ou repose la question plus tard."
+
 def ask_user(body, parent):
     q = str(body.get("question") or "").strip()[:500]
     opts = [str(o)[:120] for o in (body.get("options") or []) if str(o).strip()][:8]
@@ -313,14 +326,15 @@ def ask_user(body, parent):
         return {"error": "question vide"}
     fields = form_fields(body.get("fields"))
     if fields:   # formulaire : plusieurs champs typés, une seule réponse (objet)
-        e = _wait_user(parent, "ask", {"question": q, "fields": fields, "submit": str(body.get("submit") or "Envoyer")[:40]})
+        e = _wait_user(parent, "ask", {"question": q, "fields": fields, "submit": str(body.get("submit") or "Envoyer")[:40]}, timeout=_mission_ask_wait(parent))
         if e["decision"] != "answered":
-            return {"answered": False, "note": "Pas de réponse de Monsieur (délai dépassé) : continue sans, ou repose la question plus tard."}
+            return {"answered": False, "note": _no_answer(parent)}
         _log(action="ask_user", by=parent.meta.get("agent"), run=parent.id, question=q[:120], form=len(fields))
         return {"answered": True, "answer": e["answer"]}
-    e = _wait_user(parent, "ask", {"question": q, "options": opts, "multi": bool(body.get("multi")), "custom": bool(body.get("allow_custom", True)) or not opts})
+    e = _wait_user(parent, "ask", {"question": q, "options": opts, "multi": bool(body.get("multi")), "custom": bool(body.get("allow_custom", True)) or not opts},
+                   timeout=_mission_ask_wait(parent))
     if e["decision"] != "answered":
-        return {"answered": False, "note": "Pas de réponse de Monsieur (délai dépassé) : continue sans, ou repose la question plus tard."}
+        return {"answered": False, "note": _no_answer(parent)}
     _log(action="ask_user", by=parent.meta.get("agent"), run=parent.id, question=q[:120])
     return {"answered": True, "answer": e["answer"]}
 

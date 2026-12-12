@@ -13,6 +13,7 @@ import { usageBlock } from "./contexte.js";
 import { agentAvatar } from "../avatar.js";
 import { cb } from "../claudy/api.js";
 import { canLocate, WANTS_LOC } from "../geo.js";
+import { live as msnLive, row as msnRow } from "../mission.js";
 
 const PICK_KEY = "cbr.tableau.agent";
 const hm = (iso) => new Date(iso).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" }).replace(":", current() === "fr" ? " h " : ":");
@@ -42,6 +43,7 @@ export async function render(root, { setBar }) {
     <div class="tb-alerts" id="tb-alerts"></div>
     <div id="tb-away"></div>
     <div class="tb-grid"><div class="tb-col">
+      <section class="tb-sec tb-msn" id="tb-msn-sec" hidden><div class="tb-h"><h2>Missions autonomes</h2><a class="link" href="#/missions">Tout voir</a></div><ul class="set-list" id="msn-list"></ul></section>
       <section class="tb-sec tb-runs" id="tb-runs-sec" hidden><div class="tb-h"><h2>En cours</h2></div><ul class="runs" id="runs"></ul></section>
       <section class="tb-sec tb-recent"><div class="tb-h"><h2>Reprendre</h2><a class="link" href="#/conversations">Tout voir</a></div><ul class="convos" id="recent">${skeleton(3)}</ul></section>
       <section class="tb-sec tb-arts" id="tb-arts" hidden><div class="tb-h"><h2>Artefacts</h2><a class="link" href="#/artefacts">Tout voir</a></div><ul class="art-strip"></ul></section>
@@ -51,6 +53,7 @@ export async function render(root, { setBar }) {
       <section class="tb-sec tb-quick"><div class="tb-h"><h2>Raccourcis</h2></div><div class="tb-chips">
         <a class="chip" href="#/chat/new">${icon("plus")}Nouvelle conversation</a>
         <a class="chip" href="#/chat/new?eph=1">${icon("clock")}Question éphémère</a>
+        <a class="chip" href="#/missions">${icon("bolt")}Missions</a>
         <a class="chip" href="#/artefacts">${icon("layers")}Artefacts</a>
         <a class="chip" href="#/cloud">${icon("globe")}Cloud</a>
         <a class="chip" href="#/taches?routines">${icon("tasks")}Routines</a>
@@ -133,7 +136,18 @@ export async function render(root, { setBar }) {
     }));
   };
 
+  const paintMissions = async () => {
+    if (api.mode !== "live") return;
+    try {
+      const all = ((await cb.missions()).missions || []).slice().reverse();
+      const show = all.filter((m) => msnLive(m) || Date.now() - Date.parse(m.ended || m.created) < 2 * 86400e3).slice(0, 4);
+      if (!root.isConnected) return;
+      $("#tb-msn-sec", root).hidden = !show.length;
+      const ul = $("#msn-list", root); ul.textContent = ""; show.forEach((m) => ul.append(msnRow(m, { onChange: paintMissions })));
+    } catch { /* hors ligne : rien à montrer */ }
+  };
   const paint = () => { summary(); paintAlerts(); paintRuns(); paintPCs(); };
+  paintMissions(); const msnTimer = setInterval(() => { if (!root.isConnected) return clearInterval(msnTimer); if (document.visibilityState === "visible") paintMissions(); }, 15000);
   if (api.mode === "live") cb.away().then((d) => { const c = awayCard(d); if (c && root.isConnected) $("#tb-away", root)?.replaceChildren(c); }).catch(() => {});
   const off = on(paint);
   paint();

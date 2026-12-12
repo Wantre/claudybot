@@ -12,7 +12,7 @@ AFTER_UPDATE = "ClaudyBot vient de se mettre à jour et a redémarré : reprends
 OPEN = ("waiting", "paused", "failed")       # pas encore parti : modifiable
 WHEN = ("turn", "at", "quota")
 MAX_OPEN, MAX_TRIES = 50, 8
-KEEP = ("session_id", "cwd", "agent", "model", "effort", "boost", "attachments", "mentions", "everyone", "group", "style", "mode", "ephemeral", "account")
+KEEP = ("session_id", "cwd", "agent", "model", "effort", "boost", "attachments", "mentions", "everyone", "group", "style", "mode", "ephemeral", "account", "mission")
 STARTER = None          # fourni par server.py : (élément) -> identifiant du tour lancé
 BUSY = None             # fourni par server.py : (session) -> un tour est déjà en cours
 STATE = None            # fourni par server.py : (tour) -> "running" | "done" | None (inconnu : le PC a redémarré)
@@ -66,8 +66,9 @@ def _quota_at(known=None):
 
 
 def public(x):
-    keys = ("id", "kind", "session", "when", "at", "status", "note", "title", "message", "created", "run", "error")
+    keys = ("id", "kind", "session", "when", "at", "status", "note", "title", "message", "created", "run", "error", "sent")
     out = {k: x.get(k) for k in keys}
+    out["mission"] = (x.get("body") or {}).get("mission")   # 2.32 : étape d'une mission autonome
     out["attachments"] = _attached(x)
     out["files"] = len(out["attachments"])
     return out

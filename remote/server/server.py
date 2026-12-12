@@ -17,12 +17,13 @@ from remote.server import share  # noqa: E402  (2.28.0 : partage GitHub)
 from remote.server import turncost  # noqa: E402  (2.28.1 : coût par tour)
 from remote.server import late  # noqa: E402  (2.31.0 : autorisations ratées)
 from remote.server import phones  # noqa: E402  (2.31.0 : version de l'application Android de chaque téléphone)
+from remote.server import autopilot  # noqa: E402  (2.32.0 : mode autonome)
 from remote.server import desktop  # noqa: E402  (2.23.0)
 from remote.server import claudy_ext, agenthome, pinsync, convsync, agentlink, modes, devicelink, ephemeral, autostart, richui, taskboard, ghcli, pcapp, scheduler, groups, suggest, connectors, browser, triggers  # noqa: E402  (ClaudyBot: comptes, contexte, stockage, import, assistant, accueil agents)
 
 APP = ROOT / "remote" / "app"          # real UI (designer)
 TESTC = ROOT / "remote" / "testclient"  # minimal test client
-VERSION = "2.31.0"
+VERSION = "2.32.0"
 EFFORTS = ["low", "medium", "high", "xhigh", "max"]
 SENT = {}   # envois récents identifiés par l'app (file hors ligne) -> réponse déjà donnée
 MODELS = [{"id": "auto", "label": "Auto (routeur)"}, {"id": "haiku", "label": "Haiku — rapide"},
@@ -432,8 +433,11 @@ def send_chat(b, login, port, J):
     if group:   # les mentions désignent qui répond ; « @tous » = tout le groupe
         gtargets = list(group["members"]) if b.get("everyone") else [m_["slug"] for m_ in ments if m_["slug"] in group["members"]]
         ments = []
+    mission = b.get("mission") if b.get("_queued") and not b.get("voice") and not b.get("fork") else None   # 2.32 : seule la file du PC peut lancer un tour de mission
+    mprompt = autopilot.system_prompt(mission) if mission else None
+    mission = mission if mprompt else None
     agent_args = list(agent_args) + modes.append_args(voice=bool(b.get("voice")), profond=boost == "profond", location=loc, mentions=ments,
-                                                      extra=[groups.prompt(group, gtargets)] if group else None, suggest=True)
+                                                      extra=([groups.prompt(group, gtargets)] if group else []) + ([mprompt] if mprompt else []) or None, suggest=True)
     from remote.server import conv
     agent_args = conv.style_args(b.get("style"), agent_args)   # style de sortie choisi pour la conversation (2.24)
     if boost and model in (None, "", "auto"):
@@ -441,6 +445,8 @@ def send_chat(b, login, port, J):
     run = runs.start(port, msg, cwd, sid, model, effort, agent, done, login, bool(b.get("fork")),
                      ([engine.uploads_dir()] if atts else []) + agent_dirs + _skill_dirs(), mode, account=acct, boost=boost, boost_args=bargs, agent_args=agent_args,
                      live=True)
+    if mission:
+        run.meta["mission"] = mission
     if not b.get("voice"):   # gardé pour être remis en attente si la limite coupe ce tour
         run.meta["chat_body"] = dict({k: b[k] for k in resume.KEEP + ("message", "_tries") if b.get(k) not in (None, "", [])}, cwd=cwd, _login=login)
     if group:
@@ -1112,6 +1118,14 @@ class H(http.server.BaseHTTPRequestHandler):
             return J(costs.compute(int(q.get("days") or 7)))
         if p == "/api/queue":
             return J(resume.listing(q.get("session") or None))
+        if p == "/api/missions":   # 2.32 : missions autonomes de ce PC
+            return J(autopilot.listing(q.get("session") or None))
+        m = re.fullmatch(r"/api/missions/(ms[0-9a-f]{10})", p)
+        if m:
+            try:
+                return J(autopilot.get(m.group(1)))
+            except KeyError:
+                return J({"error": "mission inconnue"}, 404)
         if p == "/api/resume":
             return J(resume.listing())
         if p == "/api/logs":
@@ -1469,6 +1483,29 @@ class H(http.server.BaseHTTPRequestHandler):
                 return J({"error": str(e)}, 400)
             auth.audit("message-attente", login=login, action=str(b.get("action"))[:12])
             return J(out)
+        if p == "/api/missions":   # 2.32 : lancer une mission autonome
+            b = {k: v for k, v in b.items() if not str(k).startswith("_")}
+            sid, got = b.get("session_id") or b.get("session") or None, {}
+            if b.get("mode") == "plan":
+                return J({"error": "le mode plan ne convient pas à une mission : Claude ne ferait que proposer"}, 400)
+            chk = {k: b[k] for k in ("cwd", "model", "effort", "agent", "mode", "account") if b.get(k)}
+            send_chat(dict(chk, message=str(b.get("goal") or "mission"), session_id=sid, _check=True), login, self.server.server_address[1], lambda o, c=200: got.update(code=c, data=o))
+            if got.get("code") != 200:
+                return J(got["data"], got["code"])
+            try:
+                out = autopilot.start(b.get("goal"), got["data"]["cwd"], b.get("hours"), bool(b.get("workaholic")), b.get("budget"), got["data"]["session"] or sid,
+                                      b.get("model"), b.get("effort"), b.get("agent"), b.get("mode"), b.get("account"), login, got["data"].get("title"))
+            except ValueError as e:
+                return J({"error": str(e)}, 400)
+            return J(out)
+        m = re.fullmatch(r"/api/missions/(ms[0-9a-f]{10})", p)
+        if m:
+            try:
+                return J(autopilot.command(m.group(1), str(b.get("op")), login, hours=b.get("hours")))
+            except KeyError:
+                return J({"error": "mission inconnue"}, 404)
+            except ValueError as e:
+                return J({"error": str(e)}, 400)
         if p == "/api/queue":   # mettre un message en file, ou le programmer (2.28)
             b = {k: v for k, v in b.items() if not str(k).startswith("_")}
             when, got = str(b.get("when") or ""), {}

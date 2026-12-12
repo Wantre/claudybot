@@ -126,6 +126,11 @@ export const cb = {
   studioEvalRun: (slug) => P(`/api/studio/agent/${encodeURIComponent(slug)}/eval`, {}, { timeout: 900000 }),
   studioTry: (slug, prompt) => P(`/api/studio/agent/${encodeURIComponent(slug)}/try`, { prompt }, { timeout: 200000 }),
   // ---- Espace Code (git, diff, worktrees, terminal, PR) : cwd = dossier du projet
+  // ---- Mode autonome (2.32)
+  missions: (session) => G("/api/missions", session ? { session } : undefined),
+  mission: (id) => G(`/api/missions/${encodeURIComponent(id)}`),
+  missionStart: (b) => P("/api/missions", b, { timeout: 45000 }),
+  missionDo: (id, op, extra) => P(`/api/missions/${encodeURIComponent(id)}`, { op, ...(extra || {}) }),
   sessionTitle: (id, title) => P(`/api/session/${encodeURIComponent(id)}/title`, { title }),
   codeInfo: (cwd) => G("/api/code/info", { cwd }),
   codeStatus: (cwd) => G("/api/code/status", { cwd }),

@@ -52,6 +52,7 @@ export async function convMenu(ctx) {
     <ul class="set-list">
       ${a ? row("", "agent", "Voir le profil", "Réglages, instructions, skills de " + esc(a.name), `#/agent/${encodeURIComponent(a.slug)}`) : ""}
       ${a ? row("", "plus", "Nouvelle conversation", "avec " + esc(a.name), `#/chat/new?${new URLSearchParams({ agent: a.slug, agentName: a.name })}`) : ""}
+      ${cwd && live ? row("mission", "bolt", "Mission autonome…", "Claude travaille seul pendant des heures, puis vérifie") : ""}
       ${sid ? row("find", "search", "Rechercher dans la conversation") : ""}
       ${sid && live ? row("arts", "layers", "Artefacts", "Les pages publiées ici") : ""}
       ${cwd ? row("", "folder", "Fichiers", esc(proj), `#/fichiers?cwd=${encodeURIComponent(cwd)}&name=${encodeURIComponent(proj)}`) : ""}
@@ -75,7 +76,7 @@ export async function convMenu(ctx) {
   const sh = sheet({ title: a ? a.name : (ctx.session?.title || "Conversation"), sub: pc ? `Tourne sur ${pc}` : "", body });
   const on = (k, fn) => { const x = body.querySelector(`[data-k="${k}"]`); if (x) x.onclick = async () => { haptic(6); try { await fn(x); } catch (e) { if (e.name !== "AbortError") toast(e.message, { kind: "err" }); } }; };
   const close = (fn) => () => { sh.close(); return fn(); };
-  on("find", close(ctx.find)); on("ctx", close(ctx.forfait)); on("rename", close(ctx.rename)); on("guest", close(ctx.guest));
+  on("find", close(ctx.find)); on("mission", close(ctx.mission)); on("ctx", close(ctx.forfait)); on("rename", close(ctx.rename)); on("guest", close(ctx.guest));
   on("fork", close(ctx.fork)); on("shareAgent", close(ctx.shareAgent));
   on("pin", close(async () => { await setFlags(sid, { pinned: !f.pinned }); toast(f.pinned ? "Désépinglée." : "Épinglée."); }));
   on("archive", close(async () => {
