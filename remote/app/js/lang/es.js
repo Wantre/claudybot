@@ -3743,4 +3743,7 @@ export default {"Appareil photo":"Cámara",
 "{} mots":"{} palabras",
 "{} mot":"{} palabra",
 "{} images":"{} imágenes",
-"{} image":"{} imagen"};
+"{} image":"{} imagen",
+"Parlez ou écrivez librement : plusieurs idées à la suite, dans le désordre. Claude les séparera et les rangera.":"Hable o escriba con libertad: varias ideas seguidas, sin orden. Claude las separará y las archivará.",
+"Ou écrivez une idée ici…":"O escriba una idea aquí…",
+"Écrire une idée":"Escribir una idea"};

@@ -32,6 +32,11 @@
 .idea-k { grid-column: 1 / -1; display: inline-flex; align-items: center; gap: 5px; color: var(--terra-ink); font: 600 var(--fs-xs)/1.2 var(--sans); } .idea-k .ic { width: 14px; height: 14px; }
 .idea-props li > div { display: flex; align-items: center; gap: 2px; }
 .idea-props .btn.small { min-height: 40px; padding: 0 13px 0 10px; background: var(--card); } .idea-props .btn .ic { width: 16px; height: 16px; }
+.idea-write { display: grid; grid-template-columns: 1fr auto; gap: 6px; align-items: end; }
+.idea-write textarea { min-height: 44px; max-height: 140px; resize: none; padding: 10px 12px; border: 0; border-radius: 12px; background: var(--card); color: var(--ink); font: var(--fs)/1.4 var(--sans); overflow-y: auto; }
+.idea-write textarea:focus-visible { outline: 2px solid color-mix(in oklab, var(--ember) 60%, transparent); outline-offset: 1px; }
+.idea-write .btn.small { min-height: 44px; background: var(--card); } .idea-write .btn[disabled] { opacity: .45; }
+.idea.work .idea-write, .idea.sorted .idea-write { display: none; }
 .idea-opts { display: flex; flex-wrap: wrap; gap: 2px 8px; padding: 0 3px; }
 .idea-sw { display: inline-flex; align-items: center; gap: 7px; min-height: 40px; padding: 0 2px; border: 0; background: none; color: var(--ink); font: 550 var(--fs-sm)/1.2 var(--sans); cursor: pointer; } .idea-sw[hidden] { display: none; }
 .idea-sw i { position: relative; flex: none; width: 36px; height: 22px; border-radius: 999px; background: color-mix(in oklab, var(--ink) 22%, transparent); transition: background-color var(--t-fast); }

@@ -65,6 +65,15 @@ def live_enabled():
     except Exception:
         return True
 
+def web_search_model():
+    """2.33.1 : modèle des recherches web de Claude Code (variable CLAUDE_CODE_WEB_SEARCH_MODEL, Claude Code 2.1.349 et plus).
+    Réglage `remote.web_search_model` (ex. « haiku ») ; vide = le choix de Claude Code. Une variable déjà posée sur le PC garde la main."""
+    try:
+        v = (common.config().get("remote") or {}).get("web_search_model") or ""
+        return v.strip() if isinstance(v, str) and re.fullmatch(r"[A-Za-z0-9._\[\]-]{1,60}", v.strip()) else ""
+    except Exception:
+        return ""
+
 def build_cmd(run, port, message, session_id=None, model=None, effort=None, agent=None, fork=False, add_dirs=(), mode=None, extra=(), live=False):
     cmd = [*core_runner.claude_argv(), "-p", *([] if live else [message]), *(["--input-format", "stream-json", "--replay-user-messages"] if live else []),
            "--output-format", "stream-json", "--verbose", "--include-partial-messages",
@@ -472,7 +481,11 @@ def start(port, message, cwd, session_id=None, model="auto", effort=None, agent=
         # Outils chargés à la demande (ENABLE_TOOL_SEARCH) : avec les connecteurs claude.ai (des centaines d'outils), tout charger
         # d'emblée coûtait des centaines de milliers de jetons par message. Les outils de ClaudyBot restent toujours visibles (alwaysLoad).
         env = dict(os.environ, CLAUDYBOT_ROOT=str(common.root()), CLAUDYBOT_REMOTE="1", ENABLE_TOOL_SEARCH="true",
-                   CLAUDE_CODE_FORWARD_SUBAGENT_TEXT="1", CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=str(60 * 60 * 1000))   # agents : suivis en direct, jamais coupés à 10 min
+                   CLAUDE_CODE_FORWARD_SUBAGENT_TEXT="1", CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=str(60 * 60 * 1000),   # agents : suivis en direct, jamais coupés à 10 min
+                   CLAUDE_CODE_RESTORE_CONFIG_FROM_BACKUP="1")   # 2.1.348 : un ~/.claude.json abîmé se restaure depuis sa dernière bonne copie au lieu d'arrêter le tour
+        ws = web_search_model()
+        if ws and "CLAUDE_CODE_WEB_SEARCH_MODEL" not in os.environ:
+            env["CLAUDE_CODE_WEB_SEARCH_MODEL"] = ws   # 2.1.349 : modèle qui fait les recherches web (plus léger = moins cher)
         try:   # secrets des connecteurs MCP (coffre) référencés par ${CBR_MCP_...}
             from remote.server import extensions, agentlink
             env.update(extensions.secret_env()); env.update(agentlink.secret_env())

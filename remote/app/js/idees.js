@@ -33,15 +33,16 @@ export async function startIdeas({ mount, session = null, cwd = null, projectNam
     <header><span class="idea-dot" aria-hidden="true"></span><b>Mes idées</b><small class="mono idea-time">0:00</small><small class="idea-proj" data-nt></small>
       <button type="button" class="icon-btn" data-a="close" aria-label="Fermer la dictée">${icon("x")}</button></header>
     <p class="idea-state" role="status"></p>
-    <div class="idea-text" tabindex="0" aria-label="Ce que vous dites"><p class="idea-hint">Parlez librement : plusieurs idées à la suite, dans le désordre. Claude les séparera et les rangera.</p></div>
+    <div class="idea-text" tabindex="0" aria-label="Ce que vous dites"><p class="idea-hint">Parlez ou écrivez librement : plusieurs idées à la suite, dans le désordre. Claude les séparera et les rangera.</p></div>
     <ul class="idea-props" aria-label="Propositions de Claude" aria-live="polite" hidden></ul>
+    <form class="idea-write" autocomplete="off"><textarea rows="2" enterkeyhint="send" placeholder="Ou écrivez une idée ici…" aria-label="Écrire une idée"></textarea><button type="submit" class="btn small" disabled>${icon("plus")}<span>Ajouter</span></button></form>
     <div class="idea-opts"><button type="button" role="switch" class="idea-sw" data-a="propose"><i></i><span>Claude propose des idées</span></button>
       <button type="button" role="switch" class="idea-sw" data-a="aloud"><i></i><span>À voix haute</span></button></div>
     <footer><button type="button" class="idea-mic" data-a="mic" aria-label="Mettre en pause">${icon("mic")}</button>
       <button type="button" class="btn primary" data-a="done">${icon("wand")}<span>Ranger mes idées</span></button></footer></section>`);
   $(".idea-proj", v).textContent = projectName;
   const box = $(".idea-text", v), props = $(".idea-props", v), stateEl = $(".idea-state", v);
-  let partEl = null, gone = false, asked = [], askedWords = 0, askedAt = 0, asking = false, timer = 0, voiced = [], hushed = 0;
+  let draft = "", typedAt = 0, partEl = null, gone = false, asked = [], askedWords = 0, askedAt = 0, asking = false, timer = 0, voiced = [], hushed = 0;
   const follow = () => { box.scrollTop = box.scrollHeight; };
   const say = (s) => { stateEl.textContent = t(s); };
   const speaker = createSpeaker({ onIdle: () => { clearTimeout(hushed); if (!gone) ear.hush(false); }, onError: () => {} });
@@ -76,9 +77,11 @@ export async function startIdeas({ mount, session = null, cwd = null, projectNam
     const a = $("[data-a=aloud]", v); a.hidden = !P.propose; a.setAttribute("aria-checked", String(P.aloud));
   };
   const propose = async () => {
-    if (!P.propose || asking || gone || !ear.on || ear.paused) return;
-    const said = ear.text, n = words(said), fresh = n - askedWords;
-    if (n < 8 || Date.now() - askedAt < 9000 || ear.idle < 1500 || !(fresh >= 18 || (fresh >= 7 && ear.idle > 4500))) return;
+    // 2.33.1 : il propose aussi quand Monsieur écrit (micro en pause ou non) ; le silence compte pour la voix ET pour le clavier
+    const typing = Date.now() - typedAt < 60000;
+    if (!P.propose || asking || gone || !ear.on || (ear.paused && !typing)) return;
+    const said = draft.trim() ? ear.text + "\n" + draft.trim() : ear.text, n = words(said), fresh = n - askedWords, idle = Math.min(ear.paused ? Infinity : ear.idle, typedAt ? Date.now() - typedAt : Infinity);
+    if (n < 8 || Date.now() - askedAt < 9000 || idle < 1500 || !(fresh >= 18 || (fresh >= 7 && idle > 4500))) return;
     asking = true; askedAt = Date.now(); const last = said.split(/\s+/).slice(-Math.max(12, fresh)).join(" "); askedWords = n; v.classList.add("thinking");
     try {
       const r = await cb.carnetSuggest({ said, last, before: asked, session: ear.data.session || undefined, cwd: ear.data.cwd || undefined });
@@ -113,6 +116,7 @@ export async function startIdeas({ mount, session = null, cwd = null, projectNam
   }, 400);
   async function finish() {
     if (v.classList.contains("work") || gone) return;
+    addDraft();
     if (v.contains(document.activeElement)) document.activeElement.blur();   // une correction en cours est prise en compte
     v.classList.add("work"); v.dataset.st = "work"; speaker.stop(); clearInterval(timer); say("Claude sépare, améliore et range vos idées…");
     const btn = $("[data-a=done]", v); btn.disabled = true;
@@ -145,7 +149,7 @@ export async function startIdeas({ mount, session = null, cwd = null, projectNam
       $("[data-e]", li).onclick = () => { haptic(6); noteSheet(x, { onWork: onWork && ((y) => { close(); onWork(y); }), onChange: (y) => { if (!y) { li.remove(); if (!ul.children.length) close(); } else { Object.assign(x, y); paint(); } } }); };
       ul.append(li);
     });
-    box.replaceWith(ul); props.remove(); $(".idea-opts", v).remove();
+    box.replaceWith(ul); props.remove(); $(".idea-opts", v).remove(); $(".idea-write", v).remove();
     $("footer", v).replaceChildren(el(`<a class="btn ghost" href="#/notes">${icon("bulb")}<span>Voir mes notes</span></a>`), el(`<button type="button" class="btn primary" data-a="ok">${icon("check")}<span>Terminé</span></button>`));
     v.scrollIntoView?.({ block: "nearest" });
   }
@@ -165,6 +169,13 @@ export async function startIdeas({ mount, session = null, cwd = null, projectNam
       if (await confirmSheet({ title: "Abandonner cette dictée ?", text: "Rien ne sera rangé. Pour garder vos idées, choisissez « Ranger mes idées ».", ok: "Abandonner", danger: true })) { ear.discard(); close(); } else if (!was) ear.pause(false);
     }
   };
+  // ------------------------------------------------------------ écrire à la main (2.33.1) : même carte, même rangement
+  const form = $(".idea-write", v), field = $("textarea", form), addBtn = $("button", form);
+  const fit = () => { field.style.height = "auto"; field.style.height = Math.min(field.scrollHeight, 140) + "px"; addBtn.disabled = !field.value.trim(); };
+  function addDraft() { const x = field.value.trim(); if (!x) return; ear.say(x); field.value = ""; draft = ""; typedAt = Date.now(); fit(); }
+  field.oninput = () => { draft = field.value; typedAt = Date.now(); fit(); };
+  field.onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit(); } };
+  form.onsubmit = (e) => { e.preventDefault(); haptic(8); addDraft(); field.focus(); };
   const tick = () => { $(".idea-time", v).textContent = clock(ear.now()); propose(); };
   paintOpts(); mount(v); timer = setInterval(tick, 500); addEventListener("hashchange", away);
   live = { el: v, finish, close, /** L'écran a changé : la carte y continue. */ move(o) { onWork = o.onWork; onClose = o.onClose; o.mount(v); follow(); }, get ear() { return ear; } };

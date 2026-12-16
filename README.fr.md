@@ -26,6 +26,7 @@ Dictez vos idées, laissez le téléphone écouter une réunion, suivez le trava
 
 <table><tr><td width="260" valign="top"><img src="docs/media/tel-idees.webp" alt="Dictée d’idées dans une conversation : Claude propose ce qui manque pendant que vous parlez." width="240"></td><td valign="top">
 <ul>
+<li><b>Écrire ses idées, pas seulement les dire</b> : Dans la carte « Idées », un champ permet de taper ; Claude propose aussi ce que vous n’aviez pas prévu quand vous écrivez, micro coupé ou non.</li>
 <li><b>Réunions</b> : Posez le téléphone sur la table : il écoute, puis Claude rend le résumé, les décisions, les actions, les questions ouvertes et des sources vérifiables. Tout se relit, se corrige et se retrouve.</li>
 <li><b>Idées dictées</b> : Parlez en vrac dans la conversation. Claude sépare vos idées, les complète à part et les range par projet dans l’écran Notes.</li>
 <li><b>Claude propose pendant que vous parlez</b> : Aux pauses, il glisse à voix haute ce que vous n’aviez pas prévu. Vous gardez ou vous ignorez.</li>

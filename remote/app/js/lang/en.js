@@ -3677,4 +3677,7 @@ export default {"Appareil photo":"Camera",
 "titre vide":"empty title",
 "fait":"done",
 "{} mots":"{} words",
-"{} mot":"{} word"};
+"{} mot":"{} word",
+"Parlez ou écrivez librement : plusieurs idées à la suite, dans le désordre. Claude les séparera et les rangera.":"Speak or write freely: several ideas in a row, in any order. Claude will separate and file them.",
+"Ou écrivez une idée ici…":"Or write an idea here…",
+"Écrire une idée":"Write an idea"};
