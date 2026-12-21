@@ -6,6 +6,7 @@ import { state, set, on } from "./state.js";
 import { $, $$, el, settings, setSetting, applyPrefs, haptic, toast, closeAllSheets, esc } from "./ui.js";
 import { icon } from "./icons.js";
 import { modelLabel } from "./screens/common.js";
+import { syncModels, followDefault } from "./convprefs.js";
 import { mascotSVG, markSVG } from "./mascot.js";
 import * as Home from "./screens/home.js";
 import * as Projects from "./screens/projects.js";
@@ -278,8 +279,16 @@ async function loadCommon() {
   if (ag) Object.assign(patch, { agents: ag.agents, models: ag.models, catalog: ag.catalog || state.catalog });
   if (inbox) patch.inboxUnread = inbox.filter((n) => n.unread && !settings.readInbox.includes(n.id)).length;
   set(patch);
-  if (patch.catalog?.moves) { const { followDefault } = await import("./convprefs.js"); if (followDefault()) toast(`${modelLabel(settings.model)} remplace la version que vous aviez choisie.`); }
+  freshModels(60000);   // sans attendre : la liste ci-dessus peut venir de la copie gardée sur l'appareil
 }
+/** Modèles à jour sans rouvrir l'app, et choix 5.5 qui suit la 5.6. */
+async function freshModels(maxAge) {
+  if (api.mode !== "live" || !state.me?.authed || document.visibilityState !== "visible") return;
+  await syncModels(maxAge);
+  if (state.catalog && followDefault()) toast(`${modelLabel(settings.model)} remplace la version que vous aviez choisie.`);
+}
+document.addEventListener("visibilitychange", () => freshModels(10 * 60000));
+setInterval(() => freshModels(50 * 60000), 5 * 60000);
 
 
 import("./richui.js").then((m) => m.startRichUI()).catch(() => {});

@@ -13,7 +13,7 @@ import { quoteBlock } from "../quote.js";
 import { attachPolish } from "../polish.js";
 import { laterSheet } from "../later.js";
 import { item as mediaItem, openViewer, annotate } from "../media.js";
-import { defaults as prefDefaults, clean as cleanPrefs } from "../convprefs.js";
+import { defaults as prefDefaults, clean as cleanPrefs, syncModels } from "../convprefs.js";
 
 export const SLASH = [
   { cmd: "/nouveau", desc: "Nouvelle conversation", local: "new" },
@@ -544,7 +544,7 @@ export function modelSheet(draft, after, scope = globalScope) {
       + `<p class="note">Haiku, Sonnet et Opus prennent toujours la dernière version. Les nouveaux modèles s'ajoutent ici tout seuls. Source : ${esc(cat.source || "catalogue")}.</p>`;
     $$(".ver", box).forEach((b) => b.onclick = () => { haptic(6); scope.set("model", b.dataset.v); paint(); });
   };
-  if (!state.catalog) api.catalog().then((c) => { set({ catalog: c }); paint(); }).catch(() => paintVersions());
+  syncModels().then((changed) => { if (changed) paint(); else if (!state.catalog) paintVersions(); });   // toujours relue sur le PC
   const paint = () => {
     const m = scope.get("model") || "auto";
     const dots = (n, k) => `<span class="dots" aria-label="${k} ${n} sur 3">${[1, 2, 3].map((i) => `<i class="${i <= n ? "on" : ""}"></i>`).join("")}</span>`;

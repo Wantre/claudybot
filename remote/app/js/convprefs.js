@@ -4,7 +4,7 @@
 // Réglages › Modèle et effort ne règle plus que le point de départ : une conversation neuve, ou sans réglage retenu.
 import { api } from "./api.js";
 import { settings, setSetting } from "./ui.js";
-import { state } from "./state.js";
+import { state, set } from "./state.js";
 import { flagsOf, patchFlags } from "./convflags.js";
 
 const LKEY = "cbr.convprefs";
@@ -37,6 +37,20 @@ export function followDefault() {
   try { localStorage.setItem(MOVED, JSON.stringify(seen)); } catch { /* quota */ }
   if (now === was) return null;
   setSetting("model", now); return was;
+}
+
+let syncAt = 0, syncing = null;
+/** Relit la liste des modèles sur le PC (2.33.3) : à l'ouverture du sélecteur, au retour dans l'app et toutes les heures.
+ *  Avant, l'app restait sur la copie gardée jusqu'à l'ouverture suivante. maxAge : ne rien faire si elle vient d'être lue. Rend vrai si elle a changé. */
+export function syncModels(maxAge = 0) {
+  if (syncing) return syncing;
+  if (Date.now() - syncAt < maxAge) return Promise.resolve(false);
+  syncing = api.catalog().then((c) => {
+    syncAt = Date.now();
+    if (!c?.models || JSON.stringify(c) === JSON.stringify(state.catalog)) return false;
+    set({ catalog: c }); return true;
+  }).catch(() => false).finally(() => { syncing = null; });   // hors ligne : la dernière liste connue reste
+  return syncing;
 }
 
 /** Point de départ : ce qui est réglé dans Réglages › Modèle et effort. */

@@ -194,7 +194,7 @@ export const Live = {
   enhance: (text, session) => req("POST", "/api/enhance", { body: { text, session }, timeout: 100000 }),
   cleanNote: (text) => req("POST", "/api/note", { body: { text }, timeout: 100000 }),
   limitsAccounts: (refresh) => req("GET", "/api/limits/accounts" + (refresh ? "?refresh=1" : ""), { timeout: 60000 }),
-  models: () => req("GET", "/api/models"),
+  models: () => req("GET", "/api/models", { fresh: true }),   // jamais la copie gardée : un nouveau modèle doit se voir tout de suite
   tasks: () => req("GET", "/api/tasks").then((d) => d.tasks),
   toggleTask: (id) => req("POST", "/api/tasks", { body: { action: "toggle", id } }),
   routines: () => req("GET", "/api/routines").then((d) => d.routines),
