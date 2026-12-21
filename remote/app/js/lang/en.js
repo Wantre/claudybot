@@ -3680,4 +3680,10 @@ export default {"Appareil photo":"Camera",
 "{} mot":"{} word",
 "Parlez ou écrivez librement : plusieurs idées à la suite, dans le désordre. Claude les séparera et les rangera.":"Speak or write freely: several ideas in a row, in any order. Claude will separate and file them.",
 "Ou écrivez une idée ici…":"Or write an idea here…",
-"Écrire une idée":"Write an idea"};
+"Écrire une idée":"Write an idea",
+"Claude Code trop ancien":"Claude Code too old",
+"Haiku, Sonnet et Opus prennent toujours la dernière version. Les nouveaux modèles s'ajoutent ici tout seuls. Source : {}.":"Haiku, Sonnet and Opus always use the latest version. New models are added here on their own. Source: {}.",
+"{} remplace la version que vous aviez choisie.":"{} replaces the version you had chosen.",
+"Nouveaux modèles Claude":"New Claude models",
+"{} : ajoutés à ClaudyBot.":"{}: added to ClaudyBot.",
+"nouveautés de Claude Code + usage local":"Claude Code release notes + local usage"};

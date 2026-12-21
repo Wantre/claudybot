@@ -3746,4 +3746,10 @@ export default {"Appareil photo":"Cámara",
 "{} image":"{} imagen",
 "Parlez ou écrivez librement : plusieurs idées à la suite, dans le désordre. Claude les séparera et les rangera.":"Hable o escriba con libertad: varias ideas seguidas, sin orden. Claude las separará y las archivará.",
 "Ou écrivez une idée ici…":"O escriba una idea aquí…",
-"Écrire une idée":"Escribir una idea"};
+"Écrire une idée":"Escribir una idea",
+"Claude Code trop ancien":"Claude Code demasiado antiguo",
+"Haiku, Sonnet et Opus prennent toujours la dernière version. Les nouveaux modèles s'ajoutent ici tout seuls. Source : {}.":"Haiku, Sonnet y Opus usan siempre la última versión. Los modelos nuevos se añaden aquí solos. Fuente: {}.",
+"{} remplace la version que vous aviez choisie.":"{} sustituye la versión que había elegido.",
+"Nouveaux modèles Claude":"Nuevos modelos de Claude",
+"{} : ajoutés à ClaudyBot.":"{}: añadidos a ClaudyBot.",
+"nouveautés de Claude Code + usage local":"novedades de Claude Code + uso local"};

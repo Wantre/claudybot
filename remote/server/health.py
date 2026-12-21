@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 from core import common
 
 CHANGELOG = "https://raw.githubusercontent.com/anthropics/claude-code/main/CHANGELOG.md"
-EVERY = 86400
+EVERY = 6 * 3600   # 2.33.2 : quatre fois par jour, les nouveaux modèles arrivent par là
 _cache = {}
 _lock = threading.Lock()
 
@@ -95,6 +95,23 @@ def snapshot(pc, version, active_runs):
     return out
 
 
+def known_version():
+    """Version déjà connue, sans attendre : None au premier appel, puis lue en arrière-plan."""
+    c = _cache.get("claude")
+    if not c or time.time() - c[0] >= 3600:
+        if not _cache.get("asking"):
+            _cache["asking"] = True
+            def ask():
+                try:
+                    claude_version()
+                finally:
+                    _cache["asking"] = False
+                    from . import models
+                    models._cache.update(t=0, v=None)
+            threading.Thread(target=ask, daemon=True).start()
+    return c[1] if c else None
+
+
 # ------------------------------------------------------------------ nouveautés de Claude Code
 def _num(v):
     return tuple(int(x) for x in re.findall(r"\d+", v or "")[:3])
@@ -109,8 +126,8 @@ def parse(text, limit=40):
                 break
             cur = {"version": m.group(1), "items": []}
             out.append(cur)
-        elif cur is not None and re.match(r"^\s*[-*]\s+", line) and len(cur["items"]) < 40:
-            cur["items"].append(re.sub(r"^\s*[-*]\s+", "", line).strip()[:300])
+        elif cur is not None and re.match(r"^\s*[-*]\s+", line) and len(cur["items"]) < 150:
+            cur["items"].append(re.sub(r"^\s*[-*]\s+", "", line).strip()[:600])
     return out
 
 
@@ -123,17 +140,30 @@ def _download():
         return r.read(3_000_000).decode("utf-8", "replace")
 
 
+def due(d):
+    from . import models
+    age = time.time() - d.get("checked", 0)
+    return age >= EVERY or (age >= 600 and not models._file().exists())   # jamais appris (première fois en 2.33.2) : tout de suite
+
+
 def refresh(force=False):
     f = common.state("claude-changelog.json")
     with _lock:
         d = common.load_json(f, None) or {"checked": 0, "releases": []}
-        if not force and time.time() - d.get("checked", 0) < EVERY:
+        from . import models
+        if not force and not due(d):
             return d
         try:
-            releases = parse(_download())
+            text = _download()
+            releases = parse(text)
             if not releases:
                 raise ValueError("liste illisible")
             d.update(releases=releases, error=None)
+            try:
+                d["new_models"] = [m["label"] for m in models.learn(text)]
+            except Exception as e:   # un journal inattendu ne casse pas la liste des nouveautés
+                from . import logs
+                logs.exc("modèles", e)
         except Exception as e:
             d["error"] = f"{type(e).__name__}: {str(e)[:120]}"
         d["checked"] = time.time()
@@ -153,12 +183,16 @@ def changelog(force=False):
 def tick():
     """Une fois par jour (appelé par le planificateur) : prévient une seule fois quand une nouvelle version sort."""
     d = common.load_json(common.state("claude-changelog.json"), None) or {"checked": 0}
-    if time.time() - d.get("checked", 0) < EVERY:
+    if not due(d):
         return
 
     def work():
         try:
             c = changelog()
+            fresh = (common.load_json(common.state("claude-changelog.json"), None) or {}).get("new_models") or []
+            if fresh:
+                from remote.server import push
+                push.notify("Nouveaux modèles Claude", ", ".join(fresh) + " : ajoutés à ClaudyBot.", "/#/reglages", "info")
             latest = c["latest"]
             seen = common.load_json(common.state("claude-changelog-seen.json"), {}) or {}
             if latest and c["behind"] and seen.get("version") != latest:

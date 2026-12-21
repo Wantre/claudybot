@@ -537,19 +537,19 @@ export function modelSheet(draft, after, scope = globalScope) {
       return `<button type="button" role="radio" aria-checked="${on}" class="ver ${MODEL_META[x.id].cls} ${on ? "on" : ""}" data-v="${esc(x.id)}">
         <span class="mdot ${MODEL_META[x.id].cls}" aria-hidden="true"></span>
         <span class="ver-main"><b>${esc(x.label)}</b><small class="mono">${esc(x.id)}</small><small>${[x.context ? "contexte " + x.context : "", price].filter(Boolean).join(" · ")}</small></span>
-        <span class="ver-tags">${x.recent ? `<span class="tag ok">utilisé ici</span>` : ""}${cat.claude_default && (cat.claude_default === x.id || cat.claude_default === x.family) ? `<span class="tag">défaut Claude Code</span>` : ""}</span></button>`;
+        <span class="ver-tags">${x.recent ? `<span class="tag ok">utilisé ici</span>` : ""}${cat.claude_default && (cat.claude_default === x.id || cat.claude_default === x.family) ? `<span class="tag">défaut Claude Code</span>` : ""}${x.ready === false ? `<span class="tag warn">Claude Code trop ancien</span>` : ""}</span></button>`;
     }).join("") : "";
     const ms = cat.models || [];
     box.innerHTML = group("Récentes", ms.filter((x) => x.status === "current")) + group("Précédentes", ms.filter((x) => x.status !== "current"))
-      + `<p class="note">Un alias (Haiku, Sonnet, Opus) laisse Claude Code prendre la dernière version. Source : ${esc(cat.source || "catalogue")}.</p>`;
+      + `<p class="note">Haiku, Sonnet et Opus prennent toujours la dernière version. Les nouveaux modèles s'ajoutent ici tout seuls. Source : ${esc(cat.source || "catalogue")}.</p>`;
     $$(".ver", box).forEach((b) => b.onclick = () => { haptic(6); scope.set("model", b.dataset.v); paint(); });
   };
-  if (!state.catalog) api.catalog().then((c) => { set({ catalog: c }); paintVersions(); }).catch(() => paintVersions());
+  if (!state.catalog) api.catalog().then((c) => { set({ catalog: c }); paint(); }).catch(() => paintVersions());
   const paint = () => {
     const m = scope.get("model") || "auto";
     const dots = (n, k) => `<span class="dots" aria-label="${k} ${n} sur 3">${[1, 2, 3].map((i) => `<i class="${i <= n ? "on" : ""}"></i>`).join("")}</span>`;
     grid.innerHTML = ["haiku", "sonnet", "opus"].map((id) => `<button type="button" role="radio" aria-checked="${m === id}" class="mcard ${MODEL_META[id].cls} ${m === id ? "on" : ""}" data-m="${id}">
-      <span class="mcard-geo" aria-hidden="true"></span><b>${MODEL_META[id].name}</b><small>${MODEL_META[id].note}</small>
+      <span class="mcard-geo" aria-hidden="true"></span><b>${esc(state.catalog?.latest?.[id]?.label || MODEL_META[id].name)}</b><small>${MODEL_META[id].note}</small>
       <span class="trait">Vitesse ${dots(traits[id][0], "vitesse")}</span><span class="trait">Puissance ${dots(traits[id][1], "puissance")}</span></button>`).join("");
     $$(".mcard", grid).forEach((b) => b.onclick = () => { haptic(6); scope.set("model", b.dataset.m); paint(); });
     paintVersions();

@@ -26,6 +26,7 @@ Dictate your ideas, let the phone listen to a meeting, follow Claude’s work in
 
 <table><tr><td width="260" valign="top"><img src="docs/media/tel-idees.webp" alt="Dictating ideas inside a conversation: Claude points out what is missing while you talk (French interface)." width="240"></td><td valign="top">
 <ul>
+<li><b>New models show up on their own</b>: Opus 5.6 and Sonnet 5.6 are in, and the next ones will appear without a ClaudyBot update: name, price and context come from the Claude Code release notes.</li>
 <li><b>Write your ideas, not just say them</b>: The Ideas card now has a text field; Claude also suggests what you hadn’t thought of while you type, with the mic on or off.</li>
 <li><b>Meetings</b>: Put the phone on the table: it listens, then Claude returns the summary, decisions, actions, open questions and sources you can check. Everything can be reread, corrected and found again.</li>
 <li><b>Dictated ideas</b>: Talk freely inside the conversation. Claude splits your ideas, adds its own suggestions separately and files them by project in the Notes screen.</li>

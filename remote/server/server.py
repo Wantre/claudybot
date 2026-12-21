@@ -23,7 +23,7 @@ from remote.server import claudy_ext, agenthome, pinsync, convsync, agentlink, m
 
 APP = ROOT / "remote" / "app"          # real UI (designer)
 TESTC = ROOT / "remote" / "testclient"  # minimal test client
-VERSION = "2.33.1"
+VERSION = "2.33.2"
 EFFORTS = ["low", "medium", "high", "xhigh", "max"]
 SENT = {}   # envois récents identifiés par l'app (file hors ligne) -> réponse déjà donnée
 MODELS = [{"id": "auto", "label": "Auto (routeur)"}, {"id": "haiku", "label": "Haiku — rapide"},

@@ -19,7 +19,8 @@ def _ts(s):
 
 def _cost(u, model):
     pi, po = models.price(model); fam = models.family(model)
-    cr = 0.05 if fam in ("opus", "sonnet") and "fable" not in (model or "") else 0.10     # cache-read multiplier (docs)
+    got = models.cache_price(model)   # prix publié dans le journal de Claude Code, sinon le multiplicateur de la famille
+    cr = got / pi if got is not None and pi else 0.05 if fam in ("opus", "sonnet") and "fable" not in (model or "") else 0.10     # cache-read multiplier (docs)
     return ((u.get("input_tokens") or 0) * pi + (u.get("output_tokens") or 0) * po
             + (u.get("cache_creation_input_tokens") or 0) * pi * 1.25 + (u.get("cache_read_input_tokens") or 0) * pi * cr) / 1e6
 

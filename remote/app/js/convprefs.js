@@ -3,7 +3,8 @@
 // une copie reste sur l'appareil pour l'affichage immédiat et le hors-ligne.
 // Réglages › Modèle et effort ne règle plus que le point de départ : une conversation neuve, ou sans réglage retenu.
 import { api } from "./api.js";
-import { settings } from "./ui.js";
+import { settings, setSetting } from "./ui.js";
+import { state } from "./state.js";
 import { flagsOf, patchFlags } from "./convflags.js";
 
 const LKEY = "cbr.convprefs";
@@ -18,6 +19,24 @@ export function clean(p) {
   if (p && BOOSTS.includes(p.boost)) o.boost = p.boost;
   if (p && Number.isFinite(p.at) && p.at > 0) o.at = Math.floor(p.at);
   return o;
+}
+
+/** Une version précise choisie AVANT la sortie de sa remplaçante suit la nouvelle (comme Claude Code) ; choisie après, elle reste. */
+export function follow(model, at = 0) {
+  const moves = state.catalog?.moves || {};
+  for (let i = 0; i < 6 && moves[model] && at < moves[model].at; i++) model = moves[model].to;
+  return model;
+}
+const MOVED = "cbr.modelmoves";
+/** Même règle pour le point de départ (Réglages), une seule fois par remplacement : y revenir ensuite est un choix. Rend l'ancien identifiant s'il a changé. */
+export function followDefault() {
+  let seen = {}; try { seen = JSON.parse(localStorage.getItem(MOVED)) || {}; } catch { /* rien */ }
+  const was = settings.model, moves = state.catalog?.moves || {}; let now = was;
+  for (let i = 0; i < 6 && moves[now] && !(seen[now] >= moves[now].at); i++) now = moves[now].to;
+  for (const k in moves) seen[k] = moves[k].at;
+  try { localStorage.setItem(MOVED, JSON.stringify(seen)); } catch { /* quota */ }
+  if (now === was) return null;
+  setSetting("model", now); return was;
 }
 
 /** Point de départ : ce qui est réglé dans Réglages › Modèle et effort. */
@@ -39,6 +58,7 @@ export function saved(sid) {
   const got = !Object.keys(p).length ? q : !Object.keys(q).length ? p : (q.at || 0) > (p.at || 0) ? q : p;   // le plus récent des deux
   if (!Object.keys(got).length) return null;
   const { at, ...rest } = { ...defaults(), ...got };
+  if (got.model) rest.model = follow(got.model, got.at || 0);
   return rest;
 }
 

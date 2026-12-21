@@ -5,6 +5,7 @@ import { watchPcLinks } from "./pcroute.js";
 import { state, set, on } from "./state.js";
 import { $, $$, el, settings, setSetting, applyPrefs, haptic, toast, closeAllSheets, esc } from "./ui.js";
 import { icon } from "./icons.js";
+import { modelLabel } from "./screens/common.js";
 import { mascotSVG, markSVG } from "./mascot.js";
 import * as Home from "./screens/home.js";
 import * as Projects from "./screens/projects.js";
@@ -277,6 +278,7 @@ async function loadCommon() {
   if (ag) Object.assign(patch, { agents: ag.agents, models: ag.models, catalog: ag.catalog || state.catalog });
   if (inbox) patch.inboxUnread = inbox.filter((n) => n.unread && !settings.readInbox.includes(n.id)).length;
   set(patch);
+  if (patch.catalog?.moves) { const { followDefault } = await import("./convprefs.js"); if (followDefault()) toast(`${modelLabel(settings.model)} remplace la version que vous aviez choisie.`); }
 }
 
 

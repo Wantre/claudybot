@@ -455,11 +455,12 @@ const DEMO_LOGS = { pc: "démo", version: "2.23.1", count: 4, lines: [
 
 const DEMO_CATALOG = { source: "démo", claude_default: "sonnet", models: [
   { id: "claude-fable-5-2", family: "fable", label: "Fable 5.2", context: "1M", in: 8, out: 40, status: "current", recent: null },
-  { id: "claude-opus-5-5", family: "opus", label: "Opus 5.5", context: "1M", in: 4, out: 20, status: "current", recent: "x" },
-  { id: "claude-sonnet-5-5", family: "sonnet", label: "Sonnet 5.5", context: "1M", in: 2, out: 10, status: "current", recent: "x" },
+  { id: "claude-opus-5-6", family: "opus", label: "Opus 5.6", context: "1M", in: 4, out: 20, status: "current", recent: "x" },
+  { id: "claude-sonnet-5-6", family: "sonnet", label: "Sonnet 5.6", context: "1M", in: 2, out: 10, status: "current", recent: "x" },
   { id: "claude-haiku-5-5", family: "haiku", label: "Haiku 5.5", context: "1M", in: 0.1, out: 0.5, status: "current", recent: null },
-  { id: "claude-opus-4-8", family: "opus", label: "Opus 4.8", context: "1M", in: 5, out: 25, status: "older", recent: null },
-  { id: "claude-sonnet-4-6", family: "sonnet", label: "Sonnet 4.6", context: "1M", in: 3, out: 15, status: "older", recent: null }] };
+  { id: "claude-opus-5-5", family: "opus", label: "Opus 5.5", context: "1M", in: 4, out: 20, status: "older", recent: null },
+  { id: "claude-sonnet-5-5", family: "sonnet", label: "Sonnet 5.5", context: "1M", in: 2, out: 10, status: "older", recent: null }],
+  latest: { opus: { id: "claude-opus-5-6", label: "Opus 5.6" }, sonnet: { id: "claude-sonnet-5-6", label: "Sonnet 5.6" }, haiku: { id: "claude-haiku-5-5", label: "Haiku 5.5" } }, moves: {} };
 function demoLimits() {
   const now = Date.now(), iso = (ms) => new Date(ms).toISOString();
   const days = Array.from({ length: 14 }, (_, i) => { const t = now - (13 - i) * 864e5, k = [0.4, 0.9, 0.2, 1.2, 0.7, 0.1, 0.3, 1.0, 1.4, 0.8, 0.5, 1.1, 0.6, 1.3][i];

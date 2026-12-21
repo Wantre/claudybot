@@ -65,6 +65,15 @@ def build_cmd(prompt, model, effort, agent=None, max_turns=25, max_budget=None, 
         cmd += ["--append-system-prompt", extra_system]
     return cmd
 
+def full_result(data):
+    """Réponse complète : quand un travail d'arrière-plan a relancé Claude, les réponses d'avant sont dans `earlier_results` (Claude Code 2.1.353)."""
+    last, old = str(data.get("result") or ""), data.get("earlier_results")
+    parts = [x if isinstance(x, str) else str((x or {}).get("result") or "") if isinstance(x, dict) else "" for x in (old if isinstance(old, list) else [])]
+    parts = [x.strip() for x in parts if x.strip() and x.strip() not in ("RIEN", last.strip())]
+    if last.strip() in ("", "RIEN") and parts:
+        return "\n\n".join(parts)
+    return "\n\n".join([*parts, last]) if parts else last
+
 def run_prompt(prompt, label, model="auto", effort=None, agent=None, max_turns=25, max_budget=None,
                timeout=1200, dry=False, essential=False, extra_system=None):
     if model in (None, "auto"):
@@ -95,7 +104,7 @@ def run_prompt(prompt, label, model="auto", effort=None, agent=None, max_turns=2
             data = json.loads(cp.stdout.strip().splitlines()[-1]) if cp.stdout.strip() else {}
         except Exception:
             data = {"result": cp.stdout[-2000:]}
-        result = redact.redact(str(data.get("result", "")))
+        result = redact.redact(full_result(data))
         usd = data.get("total_cost_usd", 0) or 0
         rec.update(ok=cp.returncode == 0 and not data.get("is_error"), usd=usd, secs=round(time.time() - t0),
                    result=result[:4000], error=redact.redact(cp.stderr[-500:]) if cp.returncode else "")
